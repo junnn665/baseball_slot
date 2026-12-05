@@ -465,7 +465,7 @@ async function showEvents(evs) {
       paintStatus(); retrigger($("statusBadge"), "pop");
       await sleep(U.fast ? 300 : 900);
     } else if (ev.type === "back") {
-      Sound.down(); ticker("日本球界に復帰することになった", "bad"); await sleep(U.fast ? 300 : 1200);
+      Sound.down(); ticker(ev.to === "pro" ? "日本球界に復帰することになった" : "帰国して、独立リーグからやり直す", "bad"); await sleep(U.fast ? 300 : 1200);
       buildReels(); paintAll();
     } else if (ev.type === "pro") {
       addLogStats(ev.line);
@@ -494,10 +494,10 @@ function choice(pend) {
   let kicker = "", title = "", lead = "", items = [];
   if (pend.kind === "mlb") {
     kicker = `プロ${pend.years}年目のオフ・${pend.via}`; title = "メジャー挑戦の<br>チャンスが来た";
-    lead = `日本では、もう主力。<br>「海の向こうで、自分の力を試してみないか」`;
+    lead = `プロ${pend.years}年、日本で結果を残してきた。<br>「海の向こうで、自分の力を試してみないか」`;
     items = [
       { key: "mlb", label: "メジャーに挑戦する", note: "マイナー暮らしが続けば、日本に帰ってくる", tags: ["相手のレベル：世界最高", "試合数：160試合ほど"], hot: true },
-      { key: "stay", label: "日本に残る", note: pend.via === "ポスティング" ? "海外FAの年に、もう一度チャンスがある" : "このまま日本で現役を続ける", tags: [], hot: false },
+      { key: "stay", label: "日本に残る", note: "来年のオフにも、またチャンスはある", tags: [], hot: false },
     ];
   } else if (pend.kind === "fork" && pend.stage === "jh") {
     kicker = "小学6年・卒業"; title = "強豪の硬式クラブから<br>声がかかった";

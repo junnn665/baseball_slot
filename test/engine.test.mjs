@@ -124,3 +124,23 @@ test("メジャー挑戦: 選べば海を渡り、マイナー続きなら日本
   }
   assert.ok(went > 50, `went ${went}`);
 });
+
+test("高校卒業後はいつでもメジャー直行を選べる。マイナー続きなら独立リーグへ", () => {
+  const rng = E.makeRng(41);
+  let returned = 0;
+  for (let i = 0; i < 200; i++) {
+    const L = E.newLife({}, rng);
+    while (!L.pending || L.pending.kind === "fork") {
+      if (L.pending) E.choose(L, L.pending.options[1], cohort, rng);
+      else { E.spin(L, rng); E.endYear(L, cohort, rng); }
+    }
+    assert.ok(L.pending.options.includes("mlbDirect"));
+    E.choose(L, "mlbDirect", cohort, rng);
+    assert.equal(L.teamKey, "mlb");
+    let g = 0;
+    while (!L.done && g++ < 60) { E.spin(L, rng); E.endYear(L, cohort, rng); if (L.pending) E.choose(L, L.pending.options.at(-1), cohort, rng); }
+    const k = L.path.findIndex(p => p.team === "mlb");
+    if (L.path[k + 1]) { assert.equal(L.path[k + 1].team, "indep"); returned++; }
+  }
+  assert.ok(returned > 0);
+});

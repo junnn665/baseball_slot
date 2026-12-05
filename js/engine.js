@@ -282,6 +282,7 @@ export const PATH_OPTIONS = {
   proSubmit: { label: "プロ志望届を出す", note: "指名されなければ、ほかの道を探す", noteBoost: "設定6：出せば指名確定" },
   univ:      { label: "大学で続ける",     note: "4年後にもう一度ドラフトへ" },
   corp:      { label: "社会人野球へ",     note: "3年後にドラフト解禁" },
+  mlbDirect: { label: "メジャー球団と契約する", note: "日本のプロを経ずに海を渡る。まずはマイナーから" },
   indep:     { label: "独立リーグへ",     note: "毎年ドラフトのチャンス・最長4年" },
   retire:    { label: "ここで野球を終える", note: "ここまでの人生でカードをつくる" },
 };
@@ -292,6 +293,7 @@ function hsPathOptions(L, cohort) {
   if (!L.submitted) opts.push("proSubmit");
   opts.push("univ");
   if (r <= 2500 && !L.submitted) opts.push("corp");
+  opts.push("mlbDirect");
   opts.push("indep", "retire");
   return opts;
 }
@@ -346,7 +348,7 @@ export function endYear(L, cohort, rng = Math.random) {
       const d = r <= 800 || L.boost ? runDraft(L, cohort, rng, "adult") : null;
       if (d) ev.push(d);
       if (d && d.ok) setTeam(L, "pro");
-      else L.pending = { kind: "path", stage: "univ", options: [...(r <= 1500 ? ["corp"] : []), "indep", "retire"], rank: r };
+      else L.pending = { kind: "path", stage: "univ", options: [...(r <= 1500 ? ["corp"] : []), "mlbDirect", "indep", "retire"], rank: r };
       break;
     }
     case "corp": {
@@ -573,9 +575,10 @@ function endProYear(L, rng) {
   if (P.farmRun >= 3 && P.years >= grace) finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ");
   else if (L.age >= 30 && t < 84) finish(L, "衰えを感じ、引退を決めた");
   else if (L.age >= 42) finish(L, "42歳まで現役を続け、引退した");
-  // 主力級なら、ポスティング(6年目)と海外FA(9年目)のオフにメジャー挑戦を選べる
-  else if (!L.mlb && !P.back && (st.key === "main" || st.key === "star") && (P.years === MLB.postingYear || (P.years >= MLB.faYear && !P.faOffered))) {
-    if (P.years >= MLB.faYear) P.faOffered = true;
+  // 6年目以降は一軍ならポスティング、9年目以降は海外FA(一軍半でも可)で、毎オフにメジャー挑戦を選べる
+  else if (!L.mlb && !P.back && L.age <= 36 && (
+    (P.years >= MLB.postingYear && STATUS_IDX(st.key) >= STATUS_IDX("first")) ||
+    (P.years >= MLB.faYear && STATUS_IDX(st.key) >= STATUS_IDX("half")))) {
     L.pending = { kind: "mlb", options: ["mlb", "stay"], via: P.years >= MLB.faYear ? "海外FA" : "ポスティング", years: P.years };
   }
   return ev;
@@ -603,7 +606,11 @@ function endMlbYear(L, rng) {
   ev.push({ type: "mlb", status: st.key, label: st.name, title, titleLabel, line: statLine(stats) });
   if (L.age >= 42) finish(L, "メジャーで42歳まで戦い、引退した");
   else if (L.age >= 32 && t < 90) finish(L, "メジャーの舞台で、現役を退いた");
-  else if (M.minorRun >= MLB.minorLimit) { ev.push({ type: "back" }); setTeam(L, "pro"); }
+  else if (M.minorRun >= MLB.minorLimit) {
+    // 日本のプロにいた人は古巣へ。直接渡った人は独立リーグからやり直す
+    const to = L.pro ? "pro" : "indep";
+    ev.push({ type: "back", to }); setTeam(L, to);
+  }
   return ev;
 }
 const STATUS_IDX = k => PRO_STATUS.findIndex(s => s.key === k);
@@ -621,8 +628,8 @@ export function choose(L, key, cohort, rng = Math.random) {
     const d = runDraft(L, cohort, rng, "hs");
     ev.push(d);
     if (d.ok) setTeam(L, "pro");
-    else L.pending = { kind: "path", stage: "hs", options: ["univ", "indep", "retire"], rank: pend && pend.rank };
-  } else if (key === "mlb") {
+    else L.pending = { kind: "path", stage: "hs", options: ["univ", "mlbDirect", "indep", "retire"], rank: pend && pend.rank };
+  } else if (key === "mlb" || key === "mlbDirect") {
     setTeam(L, "mlb"); ev.push({ type: "enter", team: "mlb" });
   } else if (key === "stay") {
     // 日本に残る
