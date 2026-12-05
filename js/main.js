@@ -22,7 +22,7 @@ const store = {
 /* ---------- 状態 ---------- */
 const cohort = E.buildCohort();
 let L = null;
-const U = { auto: false, fast: false, busy: false, lifeNo: 0, summary: null, blob: null };
+const U = { boost: false, auto: false, fast: false, busy: false, lifeNo: 0, summary: null, blob: null };
 const sleep = ms => sleepRaw(U.fast ? Math.min(ms, 60) : ms);
 
 /* ---------- 画面切り替え ---------- */
@@ -94,6 +94,7 @@ function paintTitleFoot() {
   $("lifeNo").textContent = `${U.lifeNo}回目の人生`;
   const best = store.get("best", null);
   $("bestRank").innerHTML = best ? `これまでの最高 <b>${fmt(best)}</b>位` : "";
+  paintBoost();
 }
 
 /* ---------- 1年ずつ回す ---------- */
@@ -103,7 +104,8 @@ async function start() {
   store.set("last", { name: $("inName").value.trim(), role, pos });
   // 確認用: ?talent=S で素質を固定できる
   const talent = new URLSearchParams(location.search).get("talent");
-  L = E.newLife({ name, role, pos, talent });
+  L = E.newLife({ name, role, pos, talent, boost: U.boost });
+  $("scrSlot").classList.toggle("boost", U.boost);
   U.blob = null;
   $("log").innerHTML = "";
   buildReels();
@@ -522,8 +524,10 @@ function showResult() {
   U.summary = S;
   const lives = store.get("lives", 0) + 1;
   store.set("lives", lives);
-  const best = store.get("best", null);
-  if (!best || S.hsRank < best) store.set("best", S.hsRank);
+  // 設定6の記録は、通常の最高順位とは別にとる
+  const bestKey = L.boost ? "best6" : "best";
+  const best = store.get(bestKey, null);
+  if (!best || S.hsRank < best) store.set(bestKey, S.hsRank);
   U.blob = null;
 
   const ab = E.ABIL[L.role];
@@ -541,7 +545,7 @@ function showResult() {
 
   $("card").dataset.tier = S.tier;
   $("card").innerHTML = `
-    <div class="card-top"><span>白球ライフ</span><span>${lives}回目の人生</span></div>
+    <div class="card-top"><span>白球ライフ${L.boost ? ' <em class="b6">設定6</em>' : ""}</span><span>${lives}回目の人生</span></div>
     <div class="card-title">${esc(S.title)}</div>
     <div class="card-name">${esc(L.name)}<small>${esc(L.pos)}</small></div>
     <div class="card-score">
@@ -566,7 +570,7 @@ async function cardBlob() {
 
 function shareText() {
   const S = U.summary;
-  return `【${S.title}】${L.name}（${L.pos}）\n高3夏の時点で同学年 ${fmt(E.COHORT)}人中 ${fmt(S.hsRank)}位 / 総合${S.total}\n#白球ライフ`;
+  return `【${S.title}】${L.name}（${L.pos}）${L.boost ? "［設定6］" : ""}\n高3夏の時点で同学年 ${fmt(E.COHORT)}人中 ${fmt(S.hsRank)}位 / 総合${S.total}\n#白球ライフ`;
 }
 
 /* ---------- 確率のしくみ ---------- */
@@ -593,6 +597,8 @@ function openOdds() {
       <tr><td style="color:#ffb21e">金</td><td>HR 以上が確定</td></tr>
       <tr><td style="color:#ff4fd8">虹</td><td>満塁弾か覚醒が確定</td></tr></table>
     <p class="note">満塁弾の年は、まれに予告なしで画面が止まる「フリーズ」が起きます。左から2本 HR 以上がそろうと「リーチ」です。</p>
+    <h3>設定6モード</h3>
+    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 40% に上がります。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
     <h3>隠れた素質（最後にわかる）</h3>
     <table>${tal}</table>
     <h3>成長の型</h3>
@@ -606,20 +612,22 @@ function openOdds() {
     <p>夏の甲子園に出られるのは、毎年49校だけです。</p>
     <p class="note">ゲームの確率は、この現実の数字に近くなるように調整していますが、遊びとしての誇張もあります。</p>`;
   setTimeout(() => {
-    if (!oddsCache) oddsCache = E.estimateOdds(cohort, 20000);
-    const o = oddsCache, one = k => o[k] ? `${pc(o[k] / o.n, 2)}（${fmt(Math.round(o.n / o[k]))}人に1人）` : "ほぼ0";
+    if (!oddsCache) oddsCache = [E.estimateOdds(cohort, 20000), E.estimateOdds(cohort, 20000, 778, { boost: true })];
+    const one = (o, k) => o[k] ? (o[k] / o.n >= 0.5 ? pc(o[k] / o.n, 0) : `${fmt(Math.round(o.n / o[k]))}人に1人`) : "ほぼ0";
+    const row = (label, k) => `<tr><td>${label}</td><td class="n">${one(oddsCache[0], k)}</td><td class="n b6c">${one(oddsCache[1], k)}</td></tr>`;
     $("oddsSim").innerHTML = `<table>
-      <tr><td>エース・4番になる</td><td class="n">${one("ace")}</td></tr>
-      <tr><td>甲子園に出る</td><td class="n">${one("koshien")}</td></tr>
-      <tr><td>甲子園で優勝</td><td class="n">${one("koshienWin")}</td></tr>
-      <tr><td>プロ入り</td><td class="n">${one("pro")}</td></tr>
-      <tr><td>　高校から</td><td class="n">${one("proHS")}</td></tr>
-      <tr><td>　大学・社会人・独立から</td><td class="n">${one("proAdult")}</td></tr>
-      <tr><td>プロで一軍に定着</td><td class="n">${one("first")}</td></tr>
-      <tr><td>プロでタイトル</td><td class="n">${one("title")}</td></tr>
-      <tr><td>満塁弾が1回以上</td><td class="n">${one("grand")}</td></tr>
-      <tr><td>ZONEに入る</td><td class="n">${one("zone")}</td></tr>
-      <tr><td>覚醒する</td><td class="n">${one("awaken")}</td></tr>
+      <tr><th></th><th class="n">通常</th><th class="n b6c">設定6</th></tr>
+      ${row("エース・4番になる", "ace")}
+      ${row("甲子園に出る", "koshien")}
+      ${row("甲子園で優勝", "koshienWin")}
+      ${row("プロ入り", "pro")}
+      ${row("　高校から", "proHS")}
+      ${row("　大学・社会人・独立から", "proAdult")}
+      ${row("プロで一軍に定着", "first")}
+      ${row("プロでタイトル", "title")}
+      ${row("満塁弾が1回以上", "grand")}
+      ${row("ZONEに入る", "zone")}
+      ${row("覚醒する", "awaken")}
     </table><p class="note">プロ志望届は上位500位以内なら出す、など決まった選び方で自動プレイした推定です。</p>`;
   }, 30);
 }
@@ -639,6 +647,11 @@ function bind() {
   Sound.setMuted(muted); paintMute();
   $("btnMute").addEventListener("click", () => { Sound.setMuted(!Sound.muted); store.set("muted", Sound.muted); paintMute(); });
   Sound.setStyle(store.get("sound", "std")); paintStyle();
+  U.boost = store.get("boost", false); paintBoost();
+  $("btnBoost").addEventListener("click", () => {
+    U.boost = !U.boost; store.set("boost", U.boost); paintBoost();
+    Sound.unlock(); if (U.boost) Sound.kyuin(1);
+  });
   $("btnStyle").addEventListener("click", () => {
     const i = SOUND_STYLES.findIndex(x => x.key === Sound.style);
     Sound.setStyle(SOUND_STYLES[(i + 1) % SOUND_STYLES.length].key);
@@ -663,6 +676,13 @@ function bind() {
   document.addEventListener("keydown", e => {
     if ((e.key === " " || e.key === "Enter") && $("scrSlot").classList.contains("is-on") && !$("btnSpin").disabled) { e.preventDefault(); $("btnSpin").click(); }
   });
+}
+function paintBoost() {
+  $("btnBoost").setAttribute("aria-pressed", String(U.boost));
+  $("btnBoost").querySelector("small").textContent = U.boost ? "高い出目が出やすい" : "ふつうの確率";
+  const b6 = store.get("best6", null);
+  $("bestRank6").innerHTML = U.boost && b6 ? `設定6の最高 <b>${fmt(b6)}</b>位` : "";
+  document.body.classList.toggle("boost", U.boost);
 }
 function paintStyle() { $("btnStyle").textContent = `音：${Sound.styleLabel}`; }
 function paintMute() { $("btnMute").textContent = Sound.muted ? "音なし" : "音あり"; $("btnMute").setAttribute("aria-pressed", String(Sound.muted)); }

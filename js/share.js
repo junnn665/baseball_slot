@@ -33,6 +33,11 @@ export async function renderCardPNG(L, S, lifeNo) {
 
   const X = 96;
   g.fillStyle = "#ffb21e"; g.font = `40px ${dot}`; g.fillText("白球ライフ", X, 140);
+  if (L.boost) {
+    const lw = g.measureText("白球ライフ").width;
+    g.fillStyle = "#ffb21e"; rr(g, X + lw + 20, 100, 130, 54, 12); g.fill();
+    g.fillStyle = "#241400"; g.font = `34px ${dot}`; g.fillText("設定6", X + lw + 38, 140);
+  }
   g.fillStyle = "#8fb3a2"; g.textAlign = "right"; g.fillText(`${lifeNo}回目の人生`, W - X, 140); g.textAlign = "left";
 
   g.fillStyle = "#ffb21e"; g.font = `900 48px ${sans}`; g.fillText(S.title, X, 250);

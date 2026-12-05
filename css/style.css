@@ -320,3 +320,30 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .freeze.hit { background: #fff; transition: background .1s; }
 .freeze.hit b { opacity: 1; color: #000; animation: none; background: linear-gradient(90deg, #ff4fd8, #ffb21e, #2fd27a, #38a8ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 56px; }
 @keyframes freezeIn { 0% { opacity: 0; } 50% { opacity: 1; } 75% { opacity: .3; } 100% { opacity: 1; } }
+
+/* ---------- 設定6 ---------- */
+.b6 { display: inline-block; font-style: normal; font-family: var(--dot); font-size: 12px; padding: 2px 8px; border-radius: 6px; background: linear-gradient(90deg, #ffd36b, #ffb21e); color: #241400; letter-spacing: .05em; vertical-align: middle; }
+.boost-toggle {
+  display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: 12px; align-items: center; text-align: left;
+  border: 2px solid var(--line); background: #0a2219; border-radius: 12px; padding: 10px 14px;
+}
+.boost-toggle .b6 { grid-row: 1 / span 2; opacity: .45; }
+.boost-toggle b { font-size: 15px; font-weight: 900; }
+.boost-toggle small { grid-column: 2; font-size: 11px; color: var(--dim); }
+.boost-toggle .sw { grid-row: 1 / span 2; grid-column: 3; width: 46px; height: 26px; border-radius: 999px; background: #ffffff20; position: relative; transition: background .2s; }
+.boost-toggle .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--chalk); transition: transform .2s; }
+.boost-toggle[aria-pressed="true"] { border-color: var(--led); box-shadow: 0 0 20px #ffb21e44; }
+.boost-toggle[aria-pressed="true"] .b6 { opacity: 1; animation: pulse .8s ease infinite; }
+.boost-toggle[aria-pressed="true"] small { color: var(--led2); }
+.boost-toggle[aria-pressed="true"] .sw { background: var(--led); }
+.boost-toggle[aria-pressed="true"] .sw::after { transform: translateX(20px); }
+.best6 { margin: -4px 0 0; font-size: 12px; color: var(--dim); text-align: right; min-height: 0; }
+.best6:empty { display: none; }
+.best6 b { color: var(--led); font-family: var(--dot); }
+.hud-status { display: flex; gap: 6px; align-items: center; }
+.b6-hud { display: none; }
+#scrSlot.boost .b6-hud { display: inline-block; }
+#scrSlot.boost .board { border-color: #8a6a1f; }
+body.boost .title-board { border-color: var(--led); box-shadow: inset 0 0 0 6px #0a2318, 0 0 40px #ffb21e33; }
+.card .b6 { margin-left: 6px; }
+.modal-body .b6c { color: var(--led); }

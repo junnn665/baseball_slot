@@ -39,3 +39,8 @@ test("強制した出目どおりに伸びる", () => {
   assert.deepEqual(r.tiers, [0, 0, 0, 0, 5]);
   assert.ok(L.vals[4] >= 25);
 });
+
+test("設定6はプロ入りしやすい", () => {
+  const a = E.estimateOdds(cohort, 5000, 3), b = E.estimateOdds(cohort, 5000, 3, { boost: true });
+  assert.ok(b.pro > a.pro * 5, `normal ${a.pro} boost ${b.pro}`);
+});

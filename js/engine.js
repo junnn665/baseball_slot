@@ -90,12 +90,15 @@ export const kmh = v => Math.round(90 + v * 0.66);
 export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.length);
 
 /* ---------- 人生をつくる ---------- */
-export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null } = {}, rng = Math.random) {
+// 設定6モード: 大きい出目が出やすく、ZONE も続きやすい
+export const BOOST = { shift: 0.3, zoneCont: 0.4 };
+
+export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false } = {}, rng = Math.random) {
   const talent = TALENTS.find(t => t.key === tk) || TALENTS[pickW(rng, TALENTS.map(t => t.w))];
   const growth = GROWTH[pickW(rng, GROWTH.map(g => g.w))];
   const vals = ABIL[role].map(() => clamp(rint(rng, 4, 13) + talent.start, 1, 99));
   return {
-    name, role, pos: role === "pitcher" ? "投手" : pos,
+    name, role, pos: role === "pitcher" ? "投手" : pos, boost: !!boost,
     talent: talent.key, growth: growth.key,
     vals, year: 0, age: 6,
     teamKey: "youth", teamYear: 0, status: "rookie", bestStatus: "rookie",
@@ -133,6 +136,7 @@ export function growthShift(L) {
   if (L.status === "out") s -= 0.06;
   if (L.teamKey === "pro") s += L.age >= 29 ? -0.3 : 0;
   if (L.zone > 0) s += 0.4;
+  if (L.boost) s += BOOST.shift;
   return s;
 }
 
@@ -155,7 +159,7 @@ export function spin(L, rng = Math.random, force = null) {
   const wasZone = L.zone > 0;
   if (L.zone > 0) L.zone--;
   // ZONE の最終年に、まれに1年延長(継続)
-  const zoneCont = wasZone && L.zone === 0 && (force && "zoneCont" in force ? !!force.zoneCont : rng() < 0.25);
+  const zoneCont = wasZone && L.zone === 0 && (force && "zoneCont" in force ? !!force.zoneCont : rng() < (L.boost ? BOOST.zoneCont : 0.25));
   if (zoneCont) L.zone = 1;
   const big = tiers.filter(t => t >= 4).length;
   const allSame = tiers.every(t => t === tiers[0]) && tiers[0] >= 2;
@@ -438,7 +442,7 @@ export function buildCohort(n = 4000, seed = 12345) {
 /* ---------- 自動でまるごと遊ぶ(確率表示とテスト用) ---------- */
 export function autoPlay(cohort, rng, opts = {}) {
   const role = opts.role || (rng() < 0.3 ? "pitcher" : "batter");
-  const L = newLife({ role, pos: "遊撃手" }, rng);
+  const L = newLife({ role, pos: "遊撃手", boost: opts.boost }, rng);
   let guard = 0;
   while (!L.done && guard++ < 80) {
     spin(L, rng);
@@ -456,11 +460,11 @@ export function autoPlay(cohort, rng, opts = {}) {
   return L;
 }
 
-export function estimateOdds(cohort, n = 20000, seed = 777) {
+export function estimateOdds(cohort, n = 20000, seed = 777, opts = {}) {
   const rng = makeRng(seed);
   const c = { n, koshien: 0, koshienWin: 0, pro: 0, proHS: 0, proAdult: 0, first: 0, title: 0, zone: 0, grand: 0, awaken: 0, ace: 0 };
   for (let i = 0; i < n; i++) {
-    const L = autoPlay(cohort, rng);
+    const L = autoPlay(cohort, rng, opts);
     if (L.koshien.apps) c.koshien++;
     if (L.koshien.best >= 6) c.koshienWin++;
     if (L.pro) { c.pro++; if (L.draft && L.draft.age === 18) c.proHS++; else c.proAdult++; }

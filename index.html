@@ -42,6 +42,10 @@
         <span>守備位置</span>
         <select id="inPos"></select>
       </label>
+      <button type="button" id="btnBoost" class="boost-toggle" aria-pressed="false">
+        <span class="b6">設定6</span><b>設定6モード</b><small>ふつうの確率</small><i class="sw"></i>
+      </button>
+      <p id="bestRank6" class="best6"></p>
       <button class="btn-main" type="submit"><span>プレイボール</span><small id="lifeNo">1回目の人生</small></button>
     </form>
 
@@ -62,7 +66,7 @@
         <b id="yearMain">小学1年</b>
         <span id="yearTeam">地元の少年野球チーム</span>
       </div>
-      <div class="hud-status"><span id="statusBadge" class="badge">見習い</span></div>
+      <div class="hud-status"><span class="b6 b6-hud">設定6</span><span id="statusBadge" class="badge">見習い</span></div>
     </header>
     <div id="rail" class="rail"></div>
 
