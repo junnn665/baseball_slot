@@ -47,8 +47,8 @@ test("設定6はプロ志望届を出せば必ず指名される", () => {
   const rng = E.makeRng(8);
   for (let i = 0; i < 300; i++) {
     const L = E.newLife({ boost: true, talent: "D" }, rng);
-    while (!L.pending || L.pending.kind === "fork") {
-      if (L.pending) E.choose(L, L.pending.options[1], cohort, rng);
+    while (!L.pending || L.pending.kind !== "path") {
+      if (L.pending) E.choose(L, L.pending.kind === "convert" ? "keep" : L.pending.options[1], cohort, rng);
       else { E.spin(L, rng); E.endYear(L, cohort, rng); }
     }
     E.choose(L, "proSubmit", cohort, rng);
@@ -130,8 +130,8 @@ test("高校卒業後はいつでもメジャー直行を選べる。マイナ�
   let returned = 0;
   for (let i = 0; i < 200; i++) {
     const L = E.newLife({}, rng);
-    while (!L.pending || L.pending.kind === "fork") {
-      if (L.pending) E.choose(L, L.pending.options[1], cohort, rng);
+    while (!L.pending || L.pending.kind !== "path") {
+      if (L.pending) E.choose(L, L.pending.kind === "convert" ? "keep" : L.pending.options[1], cohort, rng);
       else { E.spin(L, rng); E.endYear(L, cohort, rng); }
     }
     assert.ok(L.pending.options.includes("mlbDirect"));
@@ -154,7 +154,7 @@ test("メジャー → 独立リーグ → ドラフト → 日本のプロ → 
     while (!L.done && g++ < 80) {
       if (L.pending) {
         const o = L.pending.options;
-        const k = L.pending.kind === "fork" ? o[0] : o.includes("mlbDirect") && !L.mlb ? "mlbDirect" : o.includes("mlb") ? "mlb" : o[0];
+        const k = L.pending.kind === "convert" ? "keep" : L.pending.kind === "fork" ? o[0] : o.includes("mlbDirect") && !L.mlb ? "mlbDirect" : o.includes("mlb") ? "mlb" : o[0];
         E.choose(L, k, cohort, rng);
         continue;
       }
@@ -180,6 +180,7 @@ test("日本のプロからは毎オフ、メジャー挑戦を選べる", () =>
   while (!L.done && g++ < 80) {
     if (L.pending) {
       if (L.pending.kind === "mlb") { offers++; E.choose(L, "stay", cohort, rng); continue; }
+      if (L.pending.kind === "convert") { E.choose(L, "keep", cohort, rng); continue; }
       const o = L.pending.options; E.choose(L, o.includes("proSubmit") ? "proSubmit" : o[0], cohort, rng); continue;
     }
     E.spin(L, rng); E.endYear(L, cohort, rng);
@@ -187,4 +188,68 @@ test("日本のプロからは毎オフ、メジャー挑戦を選べる", () =>
   // 38歳までの毎オフ(引退した年を除く)
   const eligible = L.pro.log.filter(x => x.age + 1 <= 38).length;
   assert.ok(offers >= eligible - 1, `offers ${offers} eligible ${eligible}`);
+});
+
+// 画面と同じ手順で1人生を遊ぶ(選択肢はいつも先頭)
+function playFirst(seed, opts = {}) {
+  const rng = E.makeRng(seed);
+  const L = E.newLife({ rival: true, ...opts }, rng);
+  E.setBoostTargets(L, cohort);
+  const evs = [];
+  let g = 0;
+  while (!L.done && g++ < 90) {
+    if (L.pending) { evs.push(...E.choose(L, L.pending.options[0], cohort, rng)); continue; }
+    E.spin(L, rng); evs.push(...E.endYear(L, cohort, rng));
+  }
+  const rv = E.rivalResult(L, cohort, rng);
+  return { L, evs, rv };
+}
+
+test("今日の運命: 同じ種・同じ選択なら、まったく同じ人生になる", () => {
+  for (let s = 1; s <= 30; s++) {
+    const a = playFirst(s, { boost: s % 2 === 0 }), b = playFirst(s, { boost: s % 2 === 0 });
+    assert.equal(JSON.stringify(a.L), JSON.stringify(b.L));
+    assert.deepEqual(a.rv, b.rv);
+  }
+});
+
+test("ライバルは同い年で1年ずつ進み、最後に勝ち負けが決まる", () => {
+  let met = 0, win = 0;
+  for (let s = 100; s < 400; s++) {
+    const { L, evs, rv } = playFirst(s);
+    assert.ok(L.rival.done && rv && typeof rv.win === "boolean");
+    if (L.rivalH2H) met++;
+    if (rv.win) win++;
+    for (const e of evs) if (e.type === "summer" && e.rivalGame) assert.ok(e.games.some(g => g.rival));
+  }
+  assert.ok(met > 20 && win > 0 && win < 300, `met ${met} win ${win}`);
+});
+
+test("転向すると能力の数とポジションが変わり、範囲内に収まる", () => {
+  const rng = E.makeRng(3);
+  for (const [from, to] of [["batter", "pitcher"], ["pitcher", "batter"], ["batter", "two"], ["two", "pitcher"], ["pitcher", "two"]]) {
+    const L = E.newLife({ role: from, pos: "中堅手" }, rng);
+    L.vals = L.vals.map(() => 80);
+    E.convertRole(L, to);
+    assert.equal(L.role, to);
+    assert.equal(L.vals.length, E.ABIL[to].length);
+    assert.ok(L.vals.every(v => v >= 1 && v <= 99 && v >= 60));
+    if (to === "batter") assert.equal(L.pos, from === "pitcher" ? "右翼手" : "中堅手");
+  }
+});
+
+test("シリーズ・記録ニュース・背番号・実績が起きる", () => {
+  const seen = new Set(), achv = new Set();
+  for (let s = 500; s < 800; s++) {
+    const { L, evs } = playFirst(s, { boost: true });
+    for (const e of evs) {
+      seen.add(e.type);
+      if (e.type === "series") { assert.ok(e.games.length >= 4 && e.games.length <= 7); assert.equal(Math.max(e.w, e.l), 4); }
+    }
+    if (L.pro) assert.ok(L.num != null);
+    if (L.retiredNum != null) assert.ok(L.farewell);
+    E.earnedAchievements(L).forEach(k => achv.add(k));
+  }
+  for (const t of ["series", "news", "number", "rival", "convert"]) assert.ok(seen.has(t), t);
+  assert.ok(achv.size >= 20, `achievements ${achv.size}`);
 });

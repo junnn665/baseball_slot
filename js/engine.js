@@ -109,7 +109,7 @@ export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.
 // 設定6モード: 大きい出目が出やすく、ZONE も続きやすい
 export const BOOST = { shift: 0.4, zoneCont: 0.5, finalRank: 12, proTarget: 93 };
 
-export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false } = {}, rng = Math.random) {
+export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false, rival = false } = {}, rng = Math.random) {
   const talent = TALENTS.find(t => t.key === tk) || TALENTS[pickW(rng, TALENTS.map(t => t.w))];
   const growth = GROWTH[pickW(rng, GROWTH.map(g => g.w))];
   const vals = ABIL[role].map(() => clamp(rint(rng, 4, 13) + talent.start, 1, 99));
@@ -126,7 +126,24 @@ export function newLife({ name = "", role = "batter", pos = "遊撃手", talent:
     submitted: false, draft: null,
     pro: null,
     pending: null, done: false, retireReason: "",
+    basePos: role === "pitcher" ? "右翼手" : pos, converts: 0, lastConvert: -99, convertLog: [],
+    marks: {}, awards: [], maxKmh: 0, gainHist: [], num: null, numLog: [],
+    rival: rival ? makeRival(rng) : null,
   };
+}
+
+/* ---------- ライバル ---------- */
+const RIVAL_SEI = ["鷹野", "剣持", "氷室", "獅堂", "黒瀬", "真壁", "鬼塚", "不破", "神崎", "龍崎", "久遠", "雷堂"];
+const RIVAL_MEI = ["翔", "迅", "豪", "嵐", "剛", "隼人", "煌", "烈", "響", "仁"];
+export const RIVAL_SHIFT = 0.25;
+export function makeRival(rng) {
+  const role = rng() < 0.4 ? "pitcher" : rng() < 0.15 ? "two" : "batter";
+  const R = newLife({
+    name: `${RIVAL_SEI[Math.floor(rng() * RIVAL_SEI.length)]} ${RIVAL_MEI[Math.floor(rng() * RIVAL_MEI.length)]}`,
+    role, pos: POSITIONS[Math.floor(rng() * POSITIONS.length)], talent: rng() < 0.35 ? "S" : "A",
+  }, rng);
+  R.isRival = true;
+  return R;
 }
 
 export function yearLabel(L) {
@@ -155,6 +172,7 @@ export function growthShift(L) {
   if (L.teamKey === "pro" || L.teamKey === "mlb") s += L.age >= 29 ? -0.3 : 0;
   if (L.zone > 0) s += 0.4;
   if (L.boost) s += BOOST.shift;
+  if (L.isRival) s += RIVAL_SHIFT; // ライバルは天才肌
   return s;
 }
 
@@ -202,6 +220,8 @@ export function spin(L, rng = Math.random, force = null) {
   L.grands += tiers.filter(t => t === 5).length;
   L.lamps[L.year] = Math.max(...tiers);
   L.year++;
+  if (injury) L.lastInjury = L.year;
+  (L.gainHist = L.gainHist || []).push((L.vals.reduce((a, b) => a + b, 0) - before.reduce((a, b) => a + b, 0)) / L.vals.length);
   return { tiers, gains, decline, before, injury, awaken, zoneIn, zoneCont, inZone: wasZone, zoneLeft: L.zone, after: L.vals.slice() };
 }
 
@@ -269,11 +289,13 @@ function runDraft(L, cohort, rng, route) {
 }
 
 /* ---------- 進路 ---------- */
-function setTeam(L, key) {
+function setTeam(L, key, rng = Math.random) {
   L.teamKey = key; L.teamYear = 0;
+  if (key === "pro" && !L.pro) giveNumber(L, rng);
+  if (key === "mlb" && !L.mlb) L.mlbNum = L.num && L.num < 100 ? L.num : rint(rng, 11, 99);
   L.path.push({ team: key, from: L.age });
   L.status = "out";
-  if (key.startsWith("hs")) L.school = schoolName(Math.random, key === "hsElite");
+  if (key.startsWith("hs")) L.school = schoolName(rng, key === "hsElite");
   if (key === "pro" && L.pro) { L.teamYear = L.pro.years; L.pro.farmRun = 0; L.pro.back = true; } // メジャーから復帰
   else if (key === "pro") { L.pro = { years: 0, first: 0, best: "farm", titles: 0, farmRun: 0, log: [] }; L.status = "bench"; }
   if (key === "mlb") {
@@ -304,7 +326,16 @@ function hsPathOptions(L, cohort) {
 }
 
 // 1年の終わり。立場・大会・進学を処理して、画面に出すできごとを返す。
+// ライバルも同じだけ1年進み、記録ニュースや転向の話もここで出る。
 export function endYear(L, cohort, rng = Math.random) {
+  const ev = endYearCore(L, cohort, rng);
+  if (!L.isRival) ev.push(...yearNews(L));
+  if (!L.pending && !L.done) offerConvert(L, rng);
+  if (L.rival && !L.rival.done) ev.push(...stepRival(L, cohort, rng));
+  return ev;
+}
+
+function endYearCore(L, cohort, rng) {
   const ev = [];
   const r = rank(cohort, L);
   L.ranks[L.year - 1] = r;
@@ -320,13 +351,13 @@ export function endYear(L, cohort, rng = Math.random) {
   const team = TEAMS[L.teamKey];
   const stats = seasonStats(L, rng);
   if (stats) { L.seasons.push({ label: yearLabel(L), team: L.teamKey, age: L.age, stats }); ev.push({ type: "season", stats, line: statLine(stats) }); }
-  if (team.stage === "hs") ev.push(summer(L, rng));
+  if (team.stage === "hs") ev.push(summer(L, rng, false, L.rival));
 
   L.teamYear++; L.age++;
 
   if (L.teamKey === "indep" && L.teamYear >= 1) {
     const d = runDraft(L, cohort, rng, "adult");
-    if (d.ok) { ev.push(d); setTeam(L, "pro"); return ev; }
+    if (d.ok) { ev.push(d); setTeam(L, "pro", rng); return ev; }
     if (L.teamYear >= team.years) { ev.push(d); finish(L, "独立リーグで4年間戦い、ユニフォームを脱いだ"); return ev; }
     if (rank(cohort, L) <= 600 || L.boost) ev.push(d);
     return ev;
@@ -337,12 +368,12 @@ export function endYear(L, cohort, rng = Math.random) {
   switch (L.teamKey) {
     case "youth": {
       if (pctOf(r) <= 20) L.pending = { kind: "fork", stage: "jh", options: ["jhElite", "jhClub"], rank: r };
-      else { setTeam(L, "jhClub"); ev.push({ type: "enter", team: "jhClub" }); }
+      else { setTeam(L, "jhClub", rng); ev.push({ type: "enter", team: "jhClub" }); }
       break;
     }
     case "jhClub": case "jhElite": {
       if (pctOf(r) <= 15) L.pending = { kind: "fork", stage: "hs", options: ["hsElite", "hsPublic"], rank: r };
-      else { setTeam(L, "hsPublic"); ev.push({ type: "enter", team: "hsPublic" }); }
+      else { setTeam(L, "hsPublic", rng); ev.push({ type: "enter", team: "hsPublic" }); }
       break;
     }
     case "hsPublic": case "hsElite":
@@ -352,14 +383,14 @@ export function endYear(L, cohort, rng = Math.random) {
       // 実力が足りなければ、そもそもプロ志望届を出さない
       const d = r <= 800 || L.boost ? runDraft(L, cohort, rng, "adult") : null;
       if (d) ev.push(d);
-      if (d && d.ok) setTeam(L, "pro");
+      if (d && d.ok) setTeam(L, "pro", rng);
       else L.pending = { kind: "path", stage: "univ", options: [...(r <= 1500 ? ["corp"] : []), "mlbDirect", "indep", "retire"], rank: r };
       break;
     }
     case "corp": {
       const d = r <= 800 || L.boost ? runDraft(L, cohort, rng, "adult") : null;
       if (d) ev.push(d);
-      if (d && d.ok) setTeam(L, "pro");
+      if (d && d.ok) setTeam(L, "pro", rng);
       else finish(L, "社会人野球でプレーを続け、現役を退いた");
       break;
     }
@@ -521,7 +552,7 @@ function makeGame(L, rng, stage, round, win, playing, used) {
   return g;
 }
 
-export function summer(L, rng, forceKoshien = false) {
+export function summer(L, rng, forceKoshien = false, rival = null) {
   const team = TEAMS[L.teamKey];
   const playing = L.status === "reg" || L.status === "star";
   let p = team.koshien;
@@ -531,10 +562,16 @@ export function summer(L, rng, forceKoshien = false) {
   // 地方大会を7つ勝てば甲子園。1試合の勝率は、甲子園に行ける確率 p から逆算
   const w = forceKoshien ? 1 : Math.pow(Math.min(p, 0.95), 1 / LOCAL_ROUNDS.length);
   const games = [], used = new Set();
-  let koshien = false, wins = 0, lostAt = null;
+  // ライバルの学校と、地方大会のどこかで当たることがある
+  const rivalHs = rival && !rival.done && rival.teamKey.startsWith("hs") && rival.school && rival.school !== L.school;
+  const rivalAt = rivalHs && rng() < 0.45 ? rint(rng, 2, LOCAL_ROUNDS.length - 1) : -1;
+  if (rivalHs) used.add(rival.school);
+  let koshien = false, wins = 0, lostAt = null, rivalGame = null;
   for (let i = 0; i < LOCAL_ROUNDS.length; i++) {
     const win = rng() < w;
-    games.push(makeGame(L, rng, "local", LOCAL_ROUNDS[i], win, playing, used));
+    const g = makeGame(L, rng, "local", LOCAL_ROUNDS[i], win, playing, used);
+    if (i === rivalAt) { g.opp = rival.school; g.rival = rival.name; rivalGame = g; }
+    games.push(g);
     if (!win) { lostAt = LOCAL_ROUNDS[i]; break; }
     if (i === LOCAL_ROUNDS.length - 1) koshien = true;
   }
@@ -552,7 +589,8 @@ export function summer(L, rng, forceKoshien = false) {
     }
   }
   const round = koshien ? KOSHIEN_ROUND[wins] : `地方大会 ${lostAt}で敗退`;
-  return { type: "summer", koshien, wins, round, games, inBench, playing, school: L.school, grade: L.teamYear + 1 };
+  if (rivalGame) (L.rivalH2H = L.rivalH2H || { w: 0, l: 0 })[rivalGame.win ? "w" : "l"]++;
+  return { type: "summer", koshien, wins, round, games, inBench, playing, school: L.school, grade: L.teamYear + 1, rivalGame: rivalGame && { name: rival.name, win: rivalGame.win, round: rivalGame.round } };
 }
 
 function endProYear(L, rng) {
@@ -575,11 +613,15 @@ function endProYear(L, rng) {
   P.farmRun = STATUS_IDX(st.key) <= (L.age >= 28 ? 1 : 0) ? P.farmRun + 1 : 0;
   P.log.push({ age: L.age - 1, status: st.key, title });
   ev.push({ type: "pro", status: st.key, label: st.name, title, titleLabel, line: statLine(stats) });
+  ev.push(...seasonAwards(L, stats, st.key, "pro", label));
+  ev.push(...numberChange(L, st.key, rng));
+  const se = series(L, rng, "pro", st.key);
+  if (se) ev.push(se);
   // 高卒は育成期間が長めにもらえる
   const grace = L.draft && L.draft.age <= 18 ? 6 : 4;
-  if (P.farmRun >= 3 && P.years >= grace) finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ");
-  else if (L.age >= 30 && t < 84) finish(L, "衰えを感じ、引退を決めた");
-  else if (L.age >= 42) finish(L, "42歳まで現役を続け、引退した");
+  if (P.farmRun >= 3 && P.years >= grace) { if (L.age >= 33) ceremony(L, rng); finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ"); }
+  else if (L.age >= 30 && t < 84) { ceremony(L, rng); finish(L, "衰えを感じ、引退を決めた"); }
+  else if (L.age >= 42) { ceremony(L, rng); finish(L, "42歳まで現役を続け、引退した"); }
   // 毎オフ、メジャー挑戦を選べる(一度戻ってきても、もう一度挑戦できる)
   else if (!P.noMlb && L.age <= 38) {
     L.pending = { kind: "mlb", options: ["mlb", "stay", "never"], via: P.years >= MLB.faYear ? "海外FA" : "ポスティング", years: P.years, status: st.key };
@@ -607,17 +649,193 @@ function endMlbYear(L, rng) {
   if (title) { M.titles++; titleLabel = titleName(L, stats, rng); M.titleList.push(titleLabel); }
   M.minorRun = st.key === "minor" ? M.minorRun + 1 : 0;
   ev.push({ type: "mlb", status: st.key, label: st.name, title, titleLabel, line: statLine(stats) });
-  if (L.age >= 42) finish(L, "メジャーで42歳まで戦い、引退した");
-  else if (L.age >= 32 && t < 90) finish(L, "メジャーの舞台で、現役を退いた");
+  ev.push(...seasonAwards(L, stats, st.key, "mlb", label));
+  const se = series(L, rng, "mlb", st.key);
+  if (se) ev.push(se);
+  if (L.age >= 42) { ceremony(L, rng); finish(L, "メジャーで42歳まで戦い、引退した"); }
+  else if (L.age >= 32 && t < 90) { ceremony(L, rng); finish(L, "メジャーの舞台で、現役を退いた"); }
   else if (M.minorRun >= MLB.minorLimit) {
     // 日本のプロにいた人は古巣へ。直接渡った人は独立リーグからやり直す
     const to = L.pro ? "pro" : "indep";
-    ev.push({ type: "back", to }); setTeam(L, to);
+    ev.push({ type: "back", to }); setTeam(L, to, rng);
   }
   return ev;
 }
 const STATUS_IDX = k => PRO_STATUS.findIndex(s => s.key === k);
+const MLB_IDX = k => MLB_STATUS.findIndex(s => s.key === k);
 
+/* ---------- 背番号 ---------- */
+const ACE_NUM = { pitcher: [11, 18, 17, 14], batter: [1, 3, 5, 6, 7, 8, 9, 10], two: [11, 17, 18, 16] };
+function giveNumber(L, rng) {
+  const slot = L.draft && L.draft.slot;
+  const n = slot === "育成" ? rint(rng, 101, 139)
+    : slot === "1位" ? ACE_NUM[L.role][Math.floor(rng() * ACE_NUM[L.role].length)]
+    : slot === "上位" ? rint(rng, 12, 30) : rint(rng, 31, 69);
+  L.num = n; L.numLog = [n];
+}
+// 育成から支配下へ、活躍すると若い番号へ
+function numberChange(L, key, rng) {
+  if (L.num == null) return [];
+  const from = L.num;
+  if (from >= 100 && STATUS_IDX(key) >= 1) L.num = rint(rng, 40, 69);
+  else if (from > 20 && STATUS_IDX(key) >= 3) L.num = ACE_NUM[L.role][Math.floor(rng() * ACE_NUM[L.role].length)];
+  if (L.num === from) return [];
+  L.numLog.push(L.num);
+  return [{ type: "number", from, to: L.num, ikusei: from >= 100 }];
+}
+
+/* ---------- 年間の大きな賞 ---------- */
+function seasonAwards(L, st, key, league, label) {
+  if (!st || !st.games || st.farm) return [];
+  const out = [];
+  const give = (name, sub) => {
+    L.awards.push({ name, label, league });
+    const box = league === "mlb" ? L.mlb : L.pro;
+    box.titles++; (box.titleList = box.titleList || []).push(name);
+    out.push({ type: "news", head: name, sub, big: true, key: name });
+  };
+  const b = st.bat, p = st.pit;
+  if (b && b.avg >= 0.330 && b.hr >= 36 && b.rbi >= 105) give(league === "mlb" ? "MLB三冠王" : "三冠王", `打率${fmtAvg(b.avg)} ${b.hr}本 ${b.rbi}打点`);
+  if (league === "pro" && p && p.w >= 15 && p.era <= 2.0 && p.k >= 150) give("沢村賞", `${p.w}勝 防御率${p.era.toFixed(2)} ${p.k}奪三振`);
+  return out;
+}
+
+/* ---------- 日本シリーズ / ワールドシリーズ(7試合制) ---------- */
+export const SERIES_NAME = { pro: "日本シリーズ", mlb: "ワールドシリーズ" };
+function series(L, rng, league, key) {
+  const pennant = league === "pro" ? { first: 0.15, main: 0.2, star: 0.28 }[key] : { reg: 0.1, main: 0.14, star: 0.2 }[key];
+  if (!pennant || rng() >= pennant) return null;
+  const wp = 0.5 + (key === "star" ? 0.08 : key === "main" ? 0.04 : 0);
+  const games = [];
+  let w = 0, l = 0;
+  while (w < 4 && l < 4) {
+    const win = rng() < wp;
+    let mine, theirs;
+    if (win) { mine = rint(rng, 1, 9); theirs = rint(rng, 0, mine - 1); } else { theirs = rint(rng, 1, 9); mine = rint(rng, 0, theirs - 1); }
+    const sayonara = win && mine - theirs === 1 && rng() < 0.35;
+    games.push({ n: games.length + 1, win, mine, theirs, sayonara });
+    win ? w++ : l++;
+  }
+  const champ = w === 4;
+  const mvp = champ && rng() < (key === "star" ? 0.45 : key === "main" ? 0.25 : 0.1);
+  const box = league === "mlb" ? L.mlb : L.pro;
+  box.pennants = (box.pennants || 0) + 1;
+  if (champ) box.champs = (box.champs || 0) + 1;
+  if (mvp) L.awards.push({ name: `${SERIES_NAME[league]}MVP`, league });
+  return { type: "series", league, name: SERIES_NAME[league], games, champ, mvp, w, l };
+}
+
+/* ---------- 引退試合と永久欠番 ---------- */
+const FAREWELL = {
+  bat: ["最後の打席はホームラン", "最後の打席はセンター前ヒット", "最後の打席は豪快な空振り三振", "最後の打席はフルスイングのファウルフライ"],
+  pit: ["最後の1球はストレートで空振り三振", "最後の打者をショートゴロに打ち取った", "最後の1球は渾身のストレート"],
+};
+function ceremony(L, rng) {
+  const P = L.pro, M = L.mlb;
+  const big = (P && (P.first >= 5 || P.titles >= 1)) || (M && M.major >= 3);
+  if (!big) return;
+  const pool = pitches(L) && (!bats(L) || rng() < 0.5) ? FAREWELL.pit : FAREWELL.bat;
+  const num = M && L.teamKey === "mlb" ? L.mlbNum : L.num;
+  L.farewell = { text: pool[Math.floor(rng() * pool.length)], num, where: L.teamKey };
+  const legend = (P && (P.titles >= 3 || (P.best === "star" && P.first >= 8))) || (M && (M.titles >= 2 || (M.best === "star" && M.major >= 5)));
+  if (legend && num != null && num < 100) L.retiredNum = num;
+}
+
+/* ---------- 記録ニュース ---------- */
+const MILESTONES = [
+  ["h", 1000, "通算1000安打"], ["h", 2000, "通算2000安打"], ["h", 3000, "通算3000安打"],
+  ["hr", 100, "通算100本塁打"], ["hr", 300, "通算300本塁打"], ["hr", 500, "通算500本塁打"],
+  ["w", 100, "通算100勝"], ["w", 200, "通算200勝"],
+  ["k", 1000, "通算1000奪三振"], ["k", 2000, "通算2000奪三振"], ["k", 3000, "通算3000奪三振"],
+];
+const KMH_MARKS = [150, 155, 160, 165];
+// 日米通算(プロ・メジャーの一軍)
+export function proCareer(L) {
+  const c = careerStats(L, x => (x.pro || x.mlb) && !x.stats.farm);
+  return { h: c.bat ? c.bat.h : 0, hr: c.bat ? c.bat.hr : 0, w: c.pit ? c.pit.w : 0, k: c.pit ? c.pit.k : 0 };
+}
+function yearNews(L) {
+  const out = [], M = L.marks;
+  const vi = ABIL[L.role].findIndex(a => a[0] === "velo");
+  if (vi >= 0) {
+    const km = kmh(L.vals[vi]);
+    L.maxKmh = Math.max(L.maxKmh || 0, km);
+    for (const m of KMH_MARKS) if (km >= m && !M["km" + m]) {
+      M["km" + m] = L.age;
+      if (m === KMH_MARKS.filter(x => km >= x).at(-1)) out.push({ type: "news", head: `${m}km到達`, sub: `${L.age}歳で球速${km}kmを記録`, big: m >= 160, key: "km" });
+    }
+  }
+  if (L.pro || L.mlb) {
+    const c = proCareer(L), both = L.pro && L.mlb ? "日米" : "";
+    for (const [k, n, name] of MILESTONES) if (c[k] >= n && !M[name]) { M[name] = L.age; out.push({ type: "news", head: both + name, sub: `${L.age}歳で達成`, big: n >= 2000 || (k === "hr" && n >= 300) || (k === "w" && n >= 200), key: "milestone" }); }
+    if ((c.h >= 2000 || c.w >= 200) && !M.meikyu) { M.meikyu = L.age; out.push({ type: "news", head: "名球会入り", sub: c.h >= 2000 ? `${both}通算${c.h}安打` : `${both}通算${c.w}勝`, big: true, key: "meikyu" }); }
+  }
+  return out;
+}
+
+/* ---------- ポジション転向 ---------- */
+export const CONVERT_LABEL = { toBatter: "野手に転向する", toPitcher: "投手に転向する", toTwo: "二刀流に挑む", keep: "このまま続ける" };
+const CONVERT_TO = { toBatter: "batter", toPitcher: "pitcher", toTwo: "two" };
+function offerConvert(L, rng) {
+  if (L.isRival || L.converts >= 2 || L.year - L.lastConvert < 3 || L.age < 13 || L.age > 33 || L.teamKey === "youth") return;
+  const injured = L.lastInjury === L.year;
+  const h = L.gainHist || [];
+  const slump = L.age >= 16 && total(L) < 88 && h.length >= 2 && h.at(-1) + h.at(-2) <= 1.2 && rng() < 0.5;
+  if (!injured && !slump) return;
+  const options = Object.keys(CONVERT_TO).filter(k => CONVERT_TO[k] !== L.role).concat("keep");
+  L.pending = { kind: "convert", options, why: injured ? "injury" : "slump" };
+}
+export function convertRole(L, to) {
+  const from = L.role;
+  const old = Object.fromEntries(ABIL[from].map(([k], i) => [k, L.vals[i]]));
+  const base = Math.round(total(L) * 0.85);
+  const carry = { arm: old.velo != null ? Math.round(old.velo * 0.95) : null, velo: old.arm != null ? Math.round(old.arm * 0.9) : null };
+  L.vals = ABIL[to].map(([k]) => clamp(old[k] ?? carry[k] ?? base, 1, 99));
+  L.role = to;
+  L.pos = to === "pitcher" ? "投手" : to === "two" ? `投手・${L.basePos}` : L.basePos;
+  L.converts++; L.lastConvert = L.year;
+  L.convertLog.push({ from, to, age: L.age });
+  return { type: "convert", from, to };
+}
+
+/* ---------- ライバルを1年進める ---------- */
+function stepRival(L, cohort, rng) {
+  const R = L.rival, out = [];
+  const was = { team: R.teamKey, pro: !!R.pro, mlb: !!R.mlb, titles: (R.pro ? R.pro.titles : 0) + (R.mlb ? R.mlb.titles : 0) };
+  spin(R, rng);
+  const ev = endYear(R, cohort, rng);
+  while (R.pending && !R.done) ev.push(...choose(R, autoChoose(R, cohort, rng), cohort, rng));
+  const say = (text, hot = false) => out.push({ type: "rival", name: R.name, text, hot });
+  for (const e of ev) {
+    if (e.type === "summer" && e.koshien) say(`${R.school}で甲子園 ${e.round}`, e.wins >= 6);
+    if (e.type === "draft" && e.ok) say(`ドラフト${e.slot}で指名された`, true);
+    if (e.type === "enter" && e.team === "mlb") say("メジャーリーグに挑戦する", true);
+    if (e.type === "series" && e.champ) say(`${e.name}を制した`, true);
+  }
+  const titles = (R.pro ? R.pro.titles : 0) + (R.mlb ? R.mlb.titles : 0);
+  if (titles > was.titles) say(`${[...(R.pro && R.pro.titleList || []), ...(R.mlb ? R.mlb.titleList : [])].at(-1)}を獲った`, true);
+  if (R.done) say(`現役を引退した（${R.retireReason}）`);
+  return out;
+}
+
+// 人生の大きさを比べるための点数
+export function lifeScore(L, cohort) {
+  const S = summary(L, cohort);
+  const P = L.pro, M = L.mlb;
+  return S.tier * 1e6 + ((P ? P.titles + P.first : 0) + (M ? M.titles * 2 + M.major : 0)) * 1e4 + (COHORT - S.hsRank);
+}
+// 人生の最後に、ライバルと比べる(ライバルがまだ現役なら最後まで見届ける)
+export function rivalResult(L, cohort, rng = Math.random) {
+  const R = L.rival;
+  if (!R) return null;
+  let g = 0;
+  while (!R.done && g++ < 80) { spin(R, rng); endYear(R, cohort, rng); while (R.pending && !R.done) choose(R, autoChoose(R, cohort, rng), cohort, rng); }
+  const S = summary(R, cohort);
+  const me = lifeScore(L, cohort), them = lifeScore(R, cohort);
+  const res = { name: R.name, pos: R.pos, title: S.title, tier: S.tier, hsRank: S.hsRank, win: me > them, draw: me === them, h2h: L.rivalH2H || null, path: S.path };
+  L.rivalWin = res.win;
+  return res;
+}
 function finish(L, reason) { L.done = true; L.retireReason = reason; L.pending = null; }
 
 // 分かれ道で選んだとき
@@ -625,19 +843,23 @@ export function choose(L, key, cohort, rng = Math.random) {
   const pend = L.pending; L.pending = null;
   const ev = [];
   if (["jhElite", "jhClub", "hsElite", "hsPublic", "univ", "corp", "indep"].includes(key)) {
-    setTeam(L, key); ev.push({ type: "enter", team: key });
+    setTeam(L, key, rng); ev.push({ type: "enter", team: key });
   } else if (key === "proSubmit") {
     L.submitted = true;
     const d = runDraft(L, cohort, rng, "hs");
     ev.push(d);
-    if (d.ok) setTeam(L, "pro");
+    if (d.ok) setTeam(L, "pro", rng);
     else L.pending = { kind: "path", stage: "hs", options: ["univ", "mlbDirect", "indep", "retire"], rank: pend && pend.rank };
   } else if (key === "mlb" || key === "mlbDirect") {
-    setTeam(L, "mlb"); ev.push({ type: "enter", team: "mlb" });
+    setTeam(L, "mlb", rng); ev.push({ type: "enter", team: "mlb" });
   } else if (key === "stay") {
     // 日本に残る(来年のオフにまた聞く)
   } else if (key === "never") {
     if (L.pro) L.pro.noMlb = true;
+  } else if (CONVERT_TO[key]) {
+    ev.push(convertRole(L, CONVERT_TO[key]));
+  } else if (key === "keep") {
+    L.lastConvert = L.year; // しばらくは聞かない
   } else if (key === "retire") {
     const where = pend && pend.stage === "univ" ? "大学で野球を終えた" : "高校で野球を終えた";
     finish(L, where);
@@ -681,8 +903,47 @@ export function summary(L, cohort) {
     talent: L.talent, growth: GROWTH.find(g => g.key === L.growth).name,
     path: L.path.map(p => TEAMS[p.team].name),
     reason: L.retireReason,
+    num: L.num, retiredNum: L.retiredNum ?? null, farewell: L.farewell || null,
   };
 }
+
+/* ---------- 実績 ---------- */
+const anyTitle = L => [...(L.pro && L.pro.titleList || []), ...(L.mlb ? L.mlb.titleList : [])];
+const hasAward = (L, n) => L.awards.some(a => a.name === n) || anyTitle(L).includes(n);
+export const ACHIEVEMENTS = [
+  { key: "ace",      name: "チームの柱",       desc: "エース・4番になる",                 test: L => L.bestStatus === "star" },
+  { key: "koshien",  name: "聖地の土",         desc: "甲子園に出る",                      test: L => L.koshien.apps > 0 },
+  { key: "koshienW", name: "真紅の大旗",       desc: "甲子園で優勝する",                  test: L => L.koshien.best >= 6 },
+  { key: "rivalKo",  name: "宿命の対決",       desc: "夏の大会でライバル校に勝つ",        test: L => !!(L.rivalH2H && L.rivalH2H.w) },
+  { key: "pro",      name: "夢の扉",           desc: "プロ入りする",                      test: L => !!L.pro },
+  { key: "draft1",   name: "ドラ1",            desc: "ドラフト1位で指名される",           test: L => !!(L.draft && L.draft.ok && L.draft.slot === "1位") },
+  { key: "ikusei",   name: "雑草魂",           desc: "育成から一軍に上がる",              test: L => !!(L.draft && L.draft.slot === "育成" && L.pro && L.pro.first > 0) },
+  { key: "indepPro", name: "叩き上げ",         desc: "独立リーグからプロ入りする",        test: L => L.path.some((p, i) => p.team === "pro" && i > 0 && L.path[i - 1].team === "indep") },
+  { key: "first",    name: "一軍の顔",         desc: "一軍に5年以上いる",                 test: L => !!(L.pro && L.pro.first >= 5) },
+  { key: "title",    name: "タイトルホルダー", desc: "タイトルを獲る",                    test: L => anyTitle(L).length > 0 },
+  { key: "triple",   name: "三冠王",           desc: "打率・本塁打・打点の三冠",          test: L => hasAward(L, "三冠王") || hasAward(L, "MLB三冠王") },
+  { key: "sawamura", name: "沢村賞",           desc: "15勝・防御率2点以下・150奪三振",   test: L => hasAward(L, "沢村賞") },
+  { key: "nippon",   name: "日本一",           desc: "日本シリーズを制する",              test: L => !!(L.pro && L.pro.champs) },
+  { key: "ws",       name: "世界一",           desc: "ワールドシリーズを制する",          test: L => !!(L.mlb && L.mlb.champs) },
+  { key: "meikyu",   name: "名球会",           desc: "通算2000安打か200勝",               test: L => !!L.marks.meikyu },
+  { key: "km160",    name: "160kmの壁",        desc: "球速160kmに届く",                   test: L => (L.maxKmh || 0) >= 160 },
+  { key: "km165",    name: "最速の男",         desc: "球速165kmに届く",                   test: L => (L.maxKmh || 0) >= 165 },
+  { key: "mlb",      name: "海を渡る",         desc: "メジャーに挑戦する",                test: L => !!L.mlb },
+  { key: "mlbMajor", name: "メジャーリーガー", desc: "メジャーの舞台に立つ",              test: L => !!(L.mlb && L.mlb.major > 0) },
+  { key: "mlbStar",  name: "世界のスター",     desc: "メジャーのスターになる",            test: L => !!(L.mlb && L.mlb.best === "star") },
+  { key: "mlbMvp",   name: "MVP",              desc: "メジャーでMVPに選ばれる",           test: L => !!(L.mlb && L.mlb.titleList.includes("MVP")) },
+  { key: "comeback", name: "遠回りの夢",       desc: "メジャー→独立リーグ→プロ→メジャー", test: L => /mlb>indep>pro>mlb/.test(L.path.map(p => p.team).join(">")) },
+  { key: "twoWay",   name: "二刀流",           desc: "二刀流でプロの一軍に立つ",          test: L => L.role === "two" && !!(L.pro && L.pro.first > 0 || L.mlb && L.mlb.major > 0) },
+  { key: "convert",  name: "新しい自分",       desc: "転向して一軍・メジャーに立つ",      test: L => L.converts > 0 && !!(L.pro && L.pro.first > 0 || L.mlb && L.mlb.major > 0) },
+  { key: "farewell", name: "花道",             desc: "引退試合をしてもらう",              test: L => !!L.farewell },
+  { key: "retired",  name: "永久欠番",         desc: "背番号が永久欠番になる",            test: L => L.retiredNum != null },
+  { key: "age42",    name: "鉄人",             desc: "42歳まで現役を続ける",              test: L => L.age >= 42 && (!!L.pro || !!L.mlb) },
+  { key: "rival",    name: "ライバルを越えて", desc: "人生の勝負でライバルに勝つ",        test: L => L.rivalWin === true },
+  { key: "zone3",    name: "ゾーンの住人",     desc: "1回の人生でZONEに3回入る",          test: L => L.zoneCount >= 3 },
+  { key: "grand3",   name: "満塁男",           desc: "1回の人生で満塁弾を3本",            test: L => L.grands >= 3 },
+  { key: "awaken",   name: "覚醒",             desc: "覚醒する",                          test: L => L.awakened },
+];
+export const earnedAchievements = L => ACHIEVEMENTS.filter(a => { try { return a.test(L); } catch { return false; } }).map(a => a.key);
 
 /* ---------- 同学年をつくる(順位のもと) ---------- */
 // まず全員が地元に進む世界で分布をつくり、その順位で進路を選ばせた世界で作り直す。
@@ -727,23 +988,24 @@ export function autoPlay(cohort, rng, opts = {}) {
   while (!L.done && guard++ < 80) {
     spin(L, rng);
     endYear(L, cohort, rng);
-    while (L.pending && !L.done) {
-      const pend = L.pending, o = pend.options, r = pend.rank;
-      let key;
-      if (pend.kind === "fork") key = rng() < 0.6 ? o[0] : o[1];
-      else if (pend.kind === "mlb") key = pend.status && ["main", "star"].includes(pend.status) && rng() < 0.5 ? "mlb" : "stay";
-      else if (o.includes("proSubmit")) key = r <= 500 || L.boost ? "proSubmit" : r <= 8000 ? "univ" : "retire";
-      else if (pend.stage === "hs") key = r <= 8000 ? "univ" : "retire";
-      else key = o.includes("corp") ? "corp" : "retire";
-      choose(L, key, cohort, rng);
-    }
+    while (L.pending && !L.done) choose(L, autoChoose(L, cohort, rng), cohort, rng);
   }
   return L;
+}
+// 自動で選ぶときの決まった選び方
+export function autoChoose(L, cohort, rng) {
+  const pend = L.pending, o = pend.options, r = pend.rank;
+  if (pend.kind === "fork") return rng() < 0.6 ? o[0] : o[1];
+  if (pend.kind === "mlb") return pend.status && ["main", "star"].includes(pend.status) && rng() < 0.5 ? "mlb" : "stay";
+  if (pend.kind === "convert") return "keep";
+  if (o.includes("proSubmit")) return r <= 500 || L.boost ? "proSubmit" : r <= 8000 ? "univ" : "retire";
+  if (pend.stage === "hs") return r <= 8000 ? "univ" : "retire";
+  return o.includes("corp") ? "corp" : "retire";
 }
 
 export function estimateOdds(cohort, n = 20000, seed = 777, opts = {}) {
   const rng = makeRng(seed);
-  const c = { n, mlb: 0, mlbMajor: 0, koshien: 0, koshienWin: 0, pro: 0, proHS: 0, proAdult: 0, first: 0, title: 0, zone: 0, grand: 0, awaken: 0, ace: 0 };
+  const c = { n, nippon: 0, ws: 0, meikyu: 0, km160: 0, mlb: 0, mlbMajor: 0, koshien: 0, koshienWin: 0, pro: 0, proHS: 0, proAdult: 0, first: 0, title: 0, zone: 0, grand: 0, awaken: 0, ace: 0 };
   for (let i = 0; i < n; i++) {
     const L = autoPlay(cohort, rng, opts);
     if (L.koshien.apps) c.koshien++;
@@ -754,6 +1016,10 @@ export function estimateOdds(cohort, n = 20000, seed = 777, opts = {}) {
     if (L.zoneCount > 0) c.zone++;
     if (L.mlb) { c.mlb++; if (L.mlb.major) c.mlbMajor++; }
     if (L.grands > 0) c.grand++;
+    if (L.pro && L.pro.champs) c.nippon++;
+    if (L.mlb && L.mlb.champs) c.ws++;
+    if (L.marks.meikyu) c.meikyu++;
+    if ((L.maxKmh || 0) >= 160) c.km160++;
     if (L.awakened) c.awaken++;
     if (L.bestStatus === "star") c.ace++;
   }

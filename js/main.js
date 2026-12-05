@@ -22,7 +22,10 @@ const store = {
 /* ---------- 状態 ---------- */
 const cohort = E.buildCohort();
 let L = null;
-const U = { boost: false, auto: false, fast: false, busy: false, lifeNo: 0, summary: null, blob: null };
+const U = { boost: false, daily: false, rng: Math.random, date: "", auto: false, fast: false, busy: false, lifeNo: 0, summary: null, blob: null };
+// 今日の日付(端末の時刻)。今日の運命の種になる
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const hashStr = t => { let h = 2166136261; for (const c of t) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; };
 const sleep = ms => sleepRaw(U.fast ? Math.min(ms, 60) : ms);
 
 /* ---------- 画面切り替え ---------- */
@@ -105,7 +108,9 @@ async function start() {
   store.set("last", { name: $("inName").value.trim(), role, pos });
   // 確認用: ?talent=S で素質を固定できる
   const talent = new URLSearchParams(location.search).get("talent");
-  L = E.newLife({ name, role, pos, talent, boost: U.boost });
+  U.date = todayStr();
+  U.rng = U.daily ? E.makeRng(hashStr(`${U.date}:${role}`)) : Math.random;
+  L = E.newLife({ name, role, pos, talent, boost: U.boost, rival: true }, U.rng);
   E.setBoostTargets(L, cohort);
   $("scrSlot").classList.toggle("boost", U.boost);
   U.blob = null;
@@ -123,14 +128,14 @@ async function start() {
     show("scrSlot");
   }
   await runLife();
-  showResult();
+  await showResult();
 }
 
 async function runLife() {
   while (!L.done) {
     if (L.pending) {
       const key = await choice(L.pending);
-      const ev = E.choose(L, key, cohort);
+      const ev = E.choose(L, key, cohort, U.rng);
       show("scrSlot");
       buildReels(); paintAll();
       await showEvents(ev);
@@ -138,14 +143,14 @@ async function runLife() {
     }
     paintAll();
     await waitSpin();
-    const res = E.spin(L, Math.random, devForce());
+    const res = E.spin(L, U.rng, devForce());
     // 大当たりのときだけ、まれにフリーズ
     const big = res.tiers.includes(5) || res.awaken;
     const freeze = DEV.get("fx") === "freeze" || !U.fast && ((big && Math.random() < 0.2) || (Math.max(...res.tiers) >= 4 && Math.random() < 0.01));
     if (freeze) await freezeSeq();
     else await premonition(E.preLevel(res));
     await animateSpin(res, { freeze });
-    const ev = E.endYear(L, cohort);
+    const ev = E.endYear(L, cohort, U.rng);
     await showEvents(ev);
     if (!L.done && !L.pending) { paintAll(true); }
   }
@@ -365,6 +370,7 @@ function paintAll(pop = false) {
   $("totalNum").textContent = E.total(L);
   paintRank();
   buildRail();
+  paintRival();
   L.vals.forEach((_, i) => paintPlate(i));
   $("btnSpin").querySelector("span").textContent = isPro() ? "シーズンへ" : "打席に立つ";
 }
@@ -386,6 +392,15 @@ function paintStatus() {
   }
   b.textContent = E.statusText(L);
   b.dataset.s = L.status;
+}
+function paintRival() {
+  const R = L.rival, el = $("rivalBar");
+  if (!R) { el.hidden = true; return; }
+  el.hidden = false;
+  const me = E.total(L), them = E.total(R);
+  const where = R.done ? "引退" : R.teamKey.startsWith("hs") && R.school ? R.school : E.teamName(R);
+  el.classList.toggle("ahead", me >= them);
+  el.innerHTML = `<span class="rv-tag">ライバル</span><b>${esc(R.name)}</b><span class="rv-where">${esc(where)}</span><span class="rv-num">総合<b>${them}</b><i>${me >= them ? "リード" : "追う"}</i></span>`;
 }
 function paintRank() {
   const el = $("totalRank");
@@ -467,6 +482,25 @@ async function showEvents(evs) {
     } else if (ev.type === "back") {
       Sound.down(); ticker(ev.to === "pro" ? "日本球界に復帰することになった" : "帰国して、独立リーグからやり直す", "bad"); await sleep(U.fast ? 300 : 1200);
       buildReels(); paintAll();
+    } else if (ev.type === "news") {
+      if (ev.big) { Sound.grand(); fx.burst(RAINBOW, 140); flash("rainbow"); }
+      else { Sound.up(); fx.burst(["#ffb21e", "#ffd36b", "#fff"], 40); }
+      await cutin(ev.head, ev.sub, ev.big ? "" : "#ffd36b", ev.big, ev.big ? 1900 : 1200);
+      ticker(`記録：${ev.head}`, "hot");
+    } else if (ev.type === "number") {
+      Sound.up();
+      if (ev.ikusei) { fx.burst(["#ffb21e", "#fff"], 60); await cutin("支配下登録", `背番号 ${ev.from} → ${ev.to}`, "#ffd36b"); }
+      else { ticker(`背番号が ${ev.from} から ${ev.to} に変わった`, "hot"); await sleep(U.fast ? 250 : 1000); }
+    } else if (ev.type === "series") {
+      await seriesScreen(ev);
+      show("scrSlot");
+    } else if (ev.type === "rival") {
+      paintRival(); retrigger($("rivalBar"), "pop");
+      ticker(`ライバル ${ev.name}：${ev.text}`, ev.hot ? "hot" : "");
+      await sleep(U.fast ? 250 : 1100);
+    } else if (ev.type === "convert") {
+      Sound.kyuin(1); flash("gold"); buildReels(); paintAll();
+      await cutin(`${E.ROLE_LABEL[ev.to]}に転向`, `${E.ROLE_LABEL[ev.from]}から、新しい道へ`, "#38a8ff", false, 1600);
     } else if (ev.type === "pro") {
       addLogStats(ev.line);
       if (ev.title) { Sound.grand(); fx.burst(RAINBOW, 120); await cutin(ev.titleLabel || "タイトル獲得", `プロ${L.pro.years}年目・タイトル獲得`, "", true, 1800); }
@@ -475,6 +509,7 @@ async function showEvents(evs) {
       await sleep(U.fast ? 300 : 900);
     }
   }
+  paintRival();
   if (L.done) { ticker(L.retireReason); await sleep(1400); }
 }
 
@@ -504,6 +539,12 @@ function choice(pend) {
       { key: "stay", label: "日本に残る", note: "来年のオフにも、また選べる", tags: [], hot: false },
       { key: "never", label: "日本でやりきると決める", note: "これからはメジャー挑戦を聞かれない", tags: [], hot: false },
     ];
+  } else if (pend.kind === "convert") {
+    kicker = `${L.age}歳・${E.teamName(L)}`;
+    title = pend.why === "injury" ? "ケガを機に、<br>転向を考える" : "伸び悩みの先に、<br>転向という道";
+    lead = `いまは${E.ROLE_LABEL[L.role]}で総合 <b>${E.total(L)}</b>。<br>転向すると、新しい能力はいまの8割5分ぐらいから始まる。`;
+    const NOTE = { toBatter: "肩の強さは残る。打って、走って、守る", toPitcher: "肩の強さを球速に。リールが投手のものに変わる", toTwo: "投げて、打つ。リールが6本になる", keep: "いまの道を信じる。しばらくは聞かれない" };
+    items = pend.options.map(k => ({ key: k, label: E.CONVERT_LABEL[k], note: NOTE[k], tags: [], hot: k !== "keep" && k === pend.options[0] }));
   } else if (pend.kind === "fork" && pend.stage === "jh") {
     kicker = "小学6年・卒業"; title = "強豪の硬式クラブから<br>声がかかった";
     lead = `いまの実力は同学年の上位 <b>${topTxt}%</b>。<br>「うちで、硬い球に慣れておかないか」`;
@@ -542,7 +583,7 @@ function choice(pend) {
 async function cupScreen(ev) {
   const scr = $("scrCup");
   const who = !ev.inBench ? "スタンドから応援" : ev.playing ? `${E.statusText(L)}として出場` : "ベンチ入り";
-  scr.classList.remove("koshien");
+  scr.classList.remove("koshien", "series");
   $("cupKicker").textContent = `高校${ev.grade}年・夏`;
   $("cupTitle").textContent = "地方大会";
   $("cupSchool").innerHTML = `<b>${esc(ev.school || "")}</b>　${esc(L.name)}（${who}）`;
@@ -572,9 +613,10 @@ async function cupScreen(ev) {
     }
     const row = ladderRow(g.stage, g.round);
     const isFinal = g.round === "決勝";
-    if (isFinal && !U.fast) { row.className = "now"; await sleep(350); }
-    row.className = (g.win ? "w" : "l") + " new";
-    row.querySelector(".op").textContent = `vs ${g.opp}`;
+    if (g.rival) { row.className = "now rv"; row.querySelector(".op").textContent = `ライバル ${g.rival}`; Sound.heartbeat(); await sleep(U.fast ? 150 : 900); }
+    else if (isFinal && !U.fast) { row.className = "now"; await sleep(350); }
+    row.className = (g.win ? "w" : "l") + " new" + (g.rival ? " rv" : "");
+    row.querySelector(".op").textContent = g.rival ? `vs ${g.opp}（ライバル）` : `vs ${g.opp}`;
     row.querySelector(".sc").textContent = `${g.mine}-${g.theirs}${g.sayonara ? "x" : ""}`;
     row.querySelector(".wl").textContent = g.win ? "勝" : "負";
     Sound.stop(g.win ? (isFinal ? 4 : 2) : 0);
@@ -597,8 +639,48 @@ async function cupScreen(ev) {
   $("cupBanner").textContent = champ ? "全国制覇" : ev.koshien ? `甲子園 ${ev.round}` : `${lastG.round}で敗退`;
   // 自分の成績(出場した試合ぶん)
   const notes = ev.games.filter(g => g.note).length;
-  $("cupNote").innerHTML = ev.playing ? `${esc(L.name)}：<b>${notes}試合に出場</b>${lastG.note ? `（最後の試合 ${esc(lastG.note)}）` : ""}` : (ev.inBench ? "出番はなかった" : "スタンドから声をからした");
+  const rvTxt = ev.rivalGame ? `<br>ライバル ${esc(ev.rivalGame.name)} との対決（${esc(ev.rivalGame.round)}）は<b>${ev.rivalGame.win ? "勝ち" : "負け"}</b>` : "";
+  $("cupNote").innerHTML = rvTxt + (rvTxt ? "<br>" : "") + (ev.playing ? `${esc(L.name)}：<b>${notes}試合に出場</b>${lastG.note ? `（最後の試合 ${esc(lastG.note)}）` : ""}` : (ev.inBench ? "出番はなかった" : "スタンドから声をからした"));
   await waitCup(U.fast ? 500 : 1400, "スロットに戻る");
+}
+
+/* ---------- 日本シリーズ / ワールドシリーズ ---------- */
+async function seriesScreen(ev) {
+  const scr = $("scrCup"), pro = ev.league === "pro";
+  scr.classList.remove("koshien"); scr.classList.add("series");
+  $("cupKicker").textContent = pro ? `プロ${L.pro.years}年目・秋` : `メジャー${L.mlb.years}年目・秋`;
+  $("cupTitle").textContent = ev.name;
+  $("cupSchool").innerHTML = `<b>リーグ優勝</b>　${esc(L.name)}`;
+  $("cupBanner").className = "cup-banner"; $("cupBanner").textContent = "";
+  $("cupNote").textContent = "";
+  $("ladder").innerHTML = "";
+  const rounds = Array.from({ length: 7 }, (_, i) => `第${i + 1}戦`);
+  addLadder("series", ev.name, rounds);
+  show("scrCup");
+  Sound.fanfare();
+  const step = U.fast ? 90 : 300;
+  await sleep(step * 2);
+  let w = 0, l = 0;
+  for (const g of ev.games) {
+    g.win ? w++ : l++;
+    const row = ladderRow("series", `第${g.n}戦`);
+    const last = w === 4 || l === 4;
+    if (last && !U.fast) { row.className = "now"; await sleep(400); }
+    row.className = (g.win ? "w" : "l") + " new";
+    row.querySelector(".op").textContent = `${w}勝${l}敗`;
+    row.querySelector(".sc").textContent = `${g.mine}-${g.theirs}${g.sayonara ? "x" : ""}`;
+    row.querySelector(".wl").textContent = g.win ? "勝" : "負";
+    Sound.stop(g.win ? (last ? 4 : 2) : 0);
+    await sleep(step);
+  }
+  $("ladder").querySelectorAll(":scope > section.series li:not(.w):not(.l)").forEach(li => { li.className = "skip"; li.querySelector(".sc").textContent = "—"; });
+  $("ladder").querySelector(":scope > section.series h3 span").textContent = `${ev.w}勝${ev.l}敗`;
+  if (ev.champ) { Sound.perfect(); fx.burst(RAINBOW, 220); flash("rainbow"); } else Sound.bad();
+  $("cupBanner").className = "cup-banner " + (ev.champ ? "big" : "lose");
+  $("cupBanner").textContent = ev.champ ? (pro ? "日本一" : "世界一") : (pro ? "日本一ならず" : "世界一ならず");
+  $("cupNote").innerHTML = ev.mvp ? `${esc(L.name)}：<b>シリーズMVP</b>` : "";
+  await waitCup(U.fast ? 500 : 1400, "シーズンを終える");
+  scr.classList.remove("series");
 }
 
 function addLadder(stage, title, rounds) {
@@ -643,12 +725,30 @@ async function draftScreen(ev) {
 }
 
 /* ---------- 結果 ---------- */
-function showResult() {
+async function showResult() {
   Sound.bgmStop();
+  // 引退試合と永久欠番
+  if (L.farewell) {
+    show("scrSlot");
+    Sound.fanfare(); flash("gold");
+    await cutin("引退試合", `背番号${L.farewell.num ?? ""}、${L.farewell.text}`, "#ffd36b", false, 2200);
+    if (L.retiredNum != null) { Sound.perfect(); fx.burst(RAINBOW, 200); flash("rainbow"); await cutin(`永久欠番 ${L.retiredNum}`, "誰も背負わない番号になった", "", true, 2200); }
+  }
+  const RV = E.rivalResult(L, cohort, U.rng);
   const S = E.summary(L, cohort);
-  U.summary = S;
+  U.summary = S; S.rival = RV;
   const lives = store.get("lives", 0) + 1;
   store.set("lives", lives);
+  // 実績
+  const achv = store.get("achv", {});
+  const newAchv = E.earnedAchievements(L).filter(k => !achv[k]);
+  newAchv.forEach(k => { achv[k] = { life: lives, date: todayStr() }; });
+  store.set("achv", achv);
+  // 今日の運命の記録
+  if (U.daily) {
+    const d = store.get("daily", null);
+    if (!d || d.date !== U.date || E.lifeScore(L, cohort) > d.score) store.set("daily", { date: U.date, score: E.lifeScore(L, cohort), title: S.title, rank: S.hsRank });
+  }
   // 設定6の記録は、通常の最高順位とは別にとる
   const bestKey = L.boost ? "best6" : "best";
   const best = store.get(bestKey, null);
@@ -668,6 +768,13 @@ function showResult() {
   if (L.zoneCount) extras.push(`ZONE ${L.zoneCount}回`);
   if (L.grands) extras.push(`満塁弾 ${L.grands}本`);
   if (L.mlb) extras.push(`メジャー ${L.mlb.years}年・出場 ${L.mlb.major}年`);
+  if (P && P.champs) extras.push(`日本一 ×${P.champs}`);
+  if (L.mlb && L.mlb.champs) extras.push(`世界一 ×${L.mlb.champs}`);
+  L.awards.filter(a => a.name.endsWith("MVP")).forEach(a => extras.push(a.name));
+  if (L.numLog.length) extras.push(`背番号 ${L.numLog.join("→")}${L.mlb ? `・MLB ${L.mlbNum}` : ""}`);
+  if (L.retiredNum != null) extras.push(`永久欠番 ${L.retiredNum}`);
+  L.convertLog.forEach(c => extras.push(`${c.age}歳で${E.ROLE_LABEL[c.from]}→${E.ROLE_LABEL[c.to]}`));
+  if (L.marks.meikyu) extras.push("名球会");
   const countTitles = (list, pre = "") => Object.entries(list.reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {})).map(([t, n]) => `${pre}${t}${n > 1 ? ` ×${n}` : ""}`);
   if (L.mlb && L.mlb.titleList.length) extras.push(...countTitles(L.mlb.titleList, "MLB "));
   if (P && P.titleList) extras.push(...countTitles(P.titleList));
@@ -685,9 +792,24 @@ function showResult() {
   if (bestYr) statRows.push([`最高の1年（${bestYr.label}）`, E.statLine(bestYr.stats)]);
   S.statRows = statRows;
 
+  // 殿堂(これまでの人生ベスト50)
+  const hall = store.get("hall", []);
+  hall.push({ id: Date.now(), name: L.name, pos: L.pos, title: S.title, tier: S.tier, hsRank: S.hsRank, total: S.total, boost: L.boost, daily: U.daily ? U.date : null, life: lives, line: statRows[0] ? `${statRows[0][0]}：${statRows[0][1]}` : S.path.slice(-1)[0], score: E.lifeScore(L, cohort), retired: L.retiredNum });
+  hall.sort((a, b) => b.score - a.score);
+  const hallPos = hall.findIndex(h => h.life === lives) + 1;
+  if (hallPos && hallPos <= 10) extras.unshift(`殿堂 ${hallPos}位`);
+  store.set("hall", hall.slice(0, 50));
+
+  const rvHTML = RV ? `<div class="card-rival${RV.win ? " win" : ""}">
+      <span class="rv-tag">ライバル</span><b>${esc(RV.name)}</b><small>${esc(RV.pos)}・${esc(RV.title)}</small>
+      <em>${RV.draw ? "引き分け" : RV.win ? "勝ち" : "負け"}</em>
+      ${RV.h2h ? `<small class="h2h">夏の直接対決 ${RV.h2h.w}勝${RV.h2h.l}敗</small>` : ""}
+    </div>` : "";
+  const achvHTML = newAchv.length ? `<div class="card-achv"><span>新しい実績</span>${newAchv.map(k => `<b>${esc(E.ACHIEVEMENTS.find(a => a.key === k).name)}</b>`).join("")}</div>` : "";
+
   $("card").dataset.tier = S.tier;
   $("card").innerHTML = `
-    <div class="card-top"><span>白球ライフ${L.boost ? ' <em class="b6">設定6</em>' : ""}</span><span>${lives}回目の人生</span></div>
+    <div class="card-top"><span>白球ライフ${L.boost ? ' <em class="b6">設定6</em>' : ""}${U.daily ? ` <em class="dly">${U.date.slice(5).replace("-", "/")}の運命</em>` : ""}</span><span>${lives}回目の人生</span></div>
     <div class="card-title">${esc(S.title)}</div>
     <div class="card-name">${esc(L.name)}<small>${esc(L.pos)}</small></div>
     <div class="card-score">
@@ -696,13 +818,16 @@ function showResult() {
     </div>
     <div class="card-abil">${ab.map(([k, label], i) => { const [, g, c] = E.gradeOf(L.vals[i]); return `<div><span>${label}</span><b style="color:${c}">${g}</b></div>`; }).join("")}</div>
     ${statRows.length ? `<dl class="card-stats">${statRows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
+    ${rvHTML}
     <ul class="card-path">${pathItems.join("")}</ul>
     ${extras.length ? `<div class="card-reveal">${extras.map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
     <div class="card-reveal"><span>素質 <b>${S.talent}</b></span><span>成長の型 <b>${S.growth}</b></span></div>
-    <p class="card-reason">${esc(S.reason)}（${L.age}歳）</p>`;
+    <p class="card-reason">${esc(S.reason)}（${L.age}歳）</p>
+    ${achvHTML}`;
   $("againNo").textContent = `${lives + 1}回目の人生へ`;
   show("scrResult");
   if (S.tier >= 2) { fx.burst(S.tier >= 3 ? RAINBOW : ["#ffb21e", "#fff"], 120); Sound.fanfare(); }
+  if (newAchv.length) toast(`実績を${newAchv.length}個解除`);
   U.auto = false; $("btnAuto").setAttribute("aria-pressed", "false");
 }
 
@@ -721,7 +846,8 @@ async function cardBlob() {
 
 function shareText() {
   const S = U.summary;
-  return `【${S.title}】${L.name}（${L.pos}）${L.boost ? "［設定6］" : ""}\n高3夏の時点で同学年 ${fmt(E.COHORT)}人中 ${fmt(S.hsRank)}位 / 総合${S.total}\n#白球ライフ`;
+  const rv = S.rival ? `\nライバル ${S.rival.name}（${S.rival.title}）に${S.rival.draw ? "引き分け" : S.rival.win ? "勝った" : "負けた"}` : "";
+  return `【${S.title}】${L.name}（${L.pos}）${L.boost ? "［設定6］" : ""}${U.daily ? `［${U.date}の運命］` : ""}\n高3夏の時点で同学年 ${fmt(E.COHORT)}人中 ${fmt(S.hsRank)}位 / 総合${S.total}${rv}\n#白球ライフ`;
 }
 
 /* ---------- 確率のしくみ ---------- */
@@ -750,6 +876,15 @@ function openOdds() {
     <p class="note">満塁弾の年は、まれに予告なしで画面が止まる「フリーズ」が起きます。左から2本 HR 以上がそろうと「リーチ」です。</p>
     <h3>設定6モード</h3>
     <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。さらに、素質に関係なく高校3年の夏には同学年トップクラス（プロ級）の能力まで必ず育ち、プロ志望届を出せばドラフト指名が確定します。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
+    <h3>ライバル</h3>
+    <p>同い年のライバルが1人います。素質は A か S で、ふつうの球児よりよく伸びる天才肌です（プロ入りはおよそ2人に1人）。高校の夏の地方大会では 45% の年でライバル校と当たります。引退したら、タイトル・一軍やメジャーの年数・高3夏の順位で人生を比べ、勝ち負けが決まります。</p>
+    <h3>プロ・メジャーのできごと</h3>
+    <p>一軍以上の年は、リーグ優勝して日本シリーズ（メジャーはワールドシリーズ）に出ることがあります。7試合で先に4勝したほうが勝ちです。三冠王（打率.330・36本・105打点以上）、沢村賞（15勝・防御率2.00以下・150奪三振以上）、日米通算の記録、球速150〜165kmの到達はニュースで出ます。</p>
+    <p>背番号はドラフト順位で決まり（育成は3桁）、活躍すると若い番号に変わります。一軍やメジャーで長く活躍した人は引退試合をしてもらえ、伝説級なら永久欠番になります。</p>
+    <h3>ポジション転向</h3>
+    <p>ケガをした年や、伸び悩んだ年（総合88未満で2年ほとんど伸びない）のあとに、転向の話が来ることがあります。転向すると、新しい能力はいまの総合の8割5分ぐらいから始まります（肩力と球速は引きつぐ）。1回の人生で2回まで。</p>
+    <h3>今日の運命</h3>
+    <p>タイトル画面で「今日の運命」を選ぶと、その日の日付と「野手・投手・二刀流」で乱数が決まります。同じ日に同じ選び方をすれば、誰が遊んでも同じ人生になります。友だちと結果を比べられます。</p>
     <h3>隠れた素質（最後にわかる）</h3>
     <table>${tal}</table>
     <h3>成長の型</h3>
@@ -776,7 +911,11 @@ function openOdds() {
       ${row("　大学・社会人・独立から", "proAdult")}
       ${row("プロで一軍に定着", "first")}
       ${row("プロでタイトル", "title")}
+      ${row("日本一", "nippon")}
+      ${row("名球会", "meikyu")}
       ${row("メジャーに挑戦", "mlb")}
+      ${row("ワールドシリーズ制覇", "ws")}
+      ${row("球速160km", "km160")}
       ${row("満塁弾が1回以上", "grand")}
       ${row("ZONEに入る", "zone")}
       ${row("覚醒する", "awaken")}
@@ -784,11 +923,35 @@ function openOdds() {
   }, 30);
 }
 
+/* ---------- 実績・殿堂 ---------- */
+function openPanel(kind) {
+  const m = $("panel");
+  m.hidden = false;
+  if (kind === "achv") {
+    const got = store.get("achv", {});
+    const n = E.ACHIEVEMENTS.filter(a => got[a.key]).length;
+    $("panelTitle").textContent = `実績 ${n} / ${E.ACHIEVEMENTS.length}`;
+    $("panelBody").innerHTML = `<ul class="achv-list">${E.ACHIEVEMENTS.map(a => {
+      const g = got[a.key];
+      return `<li class="${g ? "on" : ""}"><b>${g ? esc(a.name) : "？？？"}</b><small>${esc(a.desc)}</small>${g ? `<i>${g.life}回目の人生</i>` : ""}</li>`;
+    }).join("")}</ul>`;
+  } else {
+    const hall = store.get("hall", []);
+    $("panelTitle").textContent = "殿堂";
+    $("panelBody").innerHTML = hall.length ? `<ol class="hall-list">${hall.map((h, i) => `
+      <li data-tier="${h.tier}"><span class="hr">${i + 1}</span>
+        <div><b>${esc(h.title)}</b>　${esc(h.name)}<small>${esc(h.pos)}</small>${h.boost ? ' <em class="b6">設定6</em>' : ""}${h.daily ? ` <em class="dly">${esc(h.daily.slice(5).replace("-", "/"))}の運命</em>` : ""}
+        <p>${esc(h.line || "")}</p><p>高3夏 ${fmt(h.hsRank)}位・総合${h.total}${h.retired != null ? `・永久欠番${h.retired}` : ""}・${h.life}回目の人生</p></div></li>`).join("")}</ol>`
+      : "<p>まだ記録がありません。1回目の人生を遊ぶと、ここに並びます。</p>";
+  }
+}
+
 /* ---------- ボタン ---------- */
 function bind() {
   document.addEventListener("click", e => {
     if (e.target.closest("[data-open='odds']")) openOdds();
-    if (e.target.closest("[data-close]") || e.target === $("odds")) $("odds").hidden = true;
+    const pn = e.target.closest("[data-panel]"); if (pn) openPanel(pn.dataset.panel);
+    if (e.target.closest("[data-close]") || e.target === $("odds") || e.target === $("panel")) { $("odds").hidden = true; $("panel").hidden = true; }
   });
   $("btnAuto").addEventListener("click", () => {
     U.auto = !U.auto; $("btnAuto").setAttribute("aria-pressed", String(U.auto));
@@ -804,6 +967,11 @@ function bind() {
     const b = e.target.closest("button"); if (!b) return;
     U.boost = b.dataset.boost === "1"; store.set("boost", U.boost); paintBoost();
     Sound.unlock(); if (U.boost) Sound.kyuin(1);
+  });
+  U.daily = store.get("dailyMode", false); paintBoost();
+  $("segDaily").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    U.daily = b.dataset.daily === "1"; store.set("dailyMode", U.daily); paintBoost();
   });
   $("btnStyle").addEventListener("click", () => {
     const i = SOUND_STYLES.findIndex(x => x.key === Sound.style);
@@ -833,7 +1001,10 @@ function bind() {
 function paintBoost() {
   [...$("segMode").children].forEach(b => b.classList.toggle("on", (b.dataset.boost === "1") === U.boost));
   const b6 = store.get("best6", null);
-  $("bestRank6").innerHTML = U.boost && b6 ? `設定6の最高 <b>${fmt(b6)}</b>位` : "";
+  [...$("segDaily").children].forEach(b => b.classList.toggle("on", (b.dataset.daily === "1") === U.daily));
+  const d = store.get("daily", null);
+  const dTxt = U.daily ? (d && d.date === todayStr() ? `今日の運命の最高：<b>${esc(d.title)}</b>` : `今日（${todayStr()}）の運命は、まだ誰も知らない`) : "";
+  $("bestRank6").innerHTML = [U.boost && b6 ? `設定6の最高 <b>${fmt(b6)}</b>位` : "", dTxt].filter(Boolean).join("<br>");
   document.body.classList.toggle("boost", U.boost);
 }
 function paintStyle() { $("btnStyle").textContent = `音：${Sound.styleLabel}`; }

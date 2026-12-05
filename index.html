@@ -50,12 +50,23 @@
           <button type="button" data-boost="1"><em class="b6">設定6</em><small>高い出目が出やすい</small></button>
         </div>
       </div>
+      <div class="field">
+        <span>運命</span>
+        <div class="seg seg-mode" id="segDaily">
+          <button type="button" data-daily="0" class="on">いつもの<small>毎回ちがう人生</small></button>
+          <button type="button" data-daily="1">今日の運命<small>今日はみんな同じ乱数</small></button>
+        </div>
+      </div>
       <p id="bestRank6" class="best6"></p>
       <button class="btn-main" type="submit"><span>プレイボール</span><small id="lifeNo">1回目の人生</small></button>
     </form>
 
     <div class="title-foot">
-      <button class="link" data-open="odds">確率のしくみ</button>
+      <span>
+        <button class="link" data-open="odds">確率のしくみ</button>
+        <button class="link" data-panel="achv">実績</button>
+        <button class="link" data-panel="hall">殿堂</button>
+      </span>
       <span id="bestRank"></span>
       <span>
         <button class="link" id="btnStyle">音：スタンダード</button>
@@ -74,6 +85,7 @@
       <div class="hud-status"><span class="b6 b6-hud">設定6</span><span id="statusBadge" class="badge">見習い</span></div>
     </header>
     <div id="rail" class="rail"></div>
+    <div id="rivalBar" class="rival-bar" hidden></div>
 
     <div class="board">
       <div class="board-total">
@@ -150,6 +162,15 @@
     <div class="modal-body">
       <h2>確率のしくみ</h2>
       <div id="oddsBody"></div>
+      <button class="btn-sub wide" data-close>閉じる</button>
+    </div>
+  </div>
+
+  <!-- 実績・殿堂 -->
+  <div id="panel" class="modal" hidden>
+    <div class="modal-body">
+      <h2 id="panelTitle"></h2>
+      <div id="panelBody"></div>
       <button class="btn-sub wide" data-close>閉じる</button>
     </div>
   </div>
