@@ -472,7 +472,7 @@ function choice(pend) {
     title = L.submitted && pend.stage === "hs" ? "次の道を選ぶ" : "進路を決める";
     lead = r ? `高校3年夏の時点で、同学年 ${fmt(E.COHORT)}人中 <b>${fmt(r)}位</b>。` : "";
     if (pend.stage === "univ") lead = `いまの実力は、同学年 ${fmt(E.COHORT)}人中 <b>${fmt(E.rank(cohort, L))}位</b> ぐらい。`;
-    items = pend.options.map(k => ({ key: k, label: E.PATH_OPTIONS[k].label, note: E.PATH_OPTIONS[k].note, tags: [], hot: k === "proSubmit" }));
+    items = pend.options.map(k => ({ key: k, label: E.PATH_OPTIONS[k].label, note: (L.boost && E.PATH_OPTIONS[k].noteBoost) || E.PATH_OPTIONS[k].note, tags: [], hot: k === "proSubmit" }));
   }
   $("choiceKicker").textContent = kicker;
   $("choiceTitle").innerHTML = title;
@@ -598,7 +598,7 @@ function openOdds() {
       <tr><td style="color:#ff4fd8">虹</td><td>満塁弾か覚醒が確定</td></tr></table>
     <p class="note">満塁弾の年は、まれに予告なしで画面が止まる「フリーズ」が起きます。左から2本 HR 以上がそろうと「リーチ」です。</p>
     <h3>設定6モード</h3>
-    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
+    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。さらに、プロ志望届を出せば（大学・社会人・独立リーグのあとも）ドラフト指名が確定します。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
     <h3>隠れた素質（最後にわかる）</h3>
     <table>${tal}</table>
     <h3>成長の型</h3>

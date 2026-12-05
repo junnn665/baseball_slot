@@ -40,7 +40,17 @@ test("強制した出目どおりに伸びる", () => {
   assert.ok(L.vals[4] >= 25);
 });
 
-test("設定6はプロ入りしやすい", () => {
-  const a = E.estimateOdds(cohort, 5000, 3), b = E.estimateOdds(cohort, 5000, 3, { boost: true });
-  assert.ok(b.pro > a.pro * 5, `normal ${a.pro} boost ${b.pro}`);
+test("設定6はプロ志望届を出せば必ず指名される", () => {
+  const b = E.estimateOdds(cohort, 5000, 3, { boost: true });
+  assert.equal(b.pro, b.n);
+  const rng = E.makeRng(8);
+  for (let i = 0; i < 300; i++) {
+    const L = E.newLife({ boost: true, talent: "D" }, rng);
+    while (!L.pending || L.pending.kind === "fork") {
+      if (L.pending) E.choose(L, L.pending.options[1], cohort, rng);
+      else { E.spin(L, rng); E.endYear(L, cohort, rng); }
+    }
+    E.choose(L, "proSubmit", cohort, rng);
+    assert.equal(L.teamKey, "pro");
+  }
 });

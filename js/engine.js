@@ -213,7 +213,8 @@ function runDraft(L, cohort, rng, route) {
   if (route === "hs" && L.koshien.asReg) bonus = 0.75;
   if (route !== "hs" && L.status === "star") bonus = 0.8;
   const p = draftChance(r, route, bonus);
-  const ok = rng() < p;
+  // 設定6はドラフトに出れば必ず指名される
+  const ok = L.boost || rng() < p;
   const slot = ok ? draftSlot(r * bonus) : null;
   L.draft = { tried: true, ok, slot, rank: r, age: L.age };
   return { type: "draft", ok, slot, rank: r };
@@ -228,7 +229,7 @@ function setTeam(L, key) {
 }
 
 export const PATH_OPTIONS = {
-  proSubmit: { label: "プロ志望届を出す", note: "指名されなければ、ほかの道を探す" },
+  proSubmit: { label: "プロ志望届を出す", note: "指名されなければ、ほかの道を探す", noteBoost: "設定6：出せば指名確定" },
   univ:      { label: "大学で続ける",     note: "4年後にもう一度ドラフトへ" },
   corp:      { label: "社会人野球へ",     note: "3年後にドラフト解禁" },
   indep:     { label: "独立リーグへ",     note: "毎年ドラフトのチャンス・最長4年" },
@@ -267,7 +268,7 @@ export function endYear(L, cohort, rng = Math.random) {
     const d = runDraft(L, cohort, rng, "adult");
     if (d.ok) { ev.push(d); setTeam(L, "pro"); return ev; }
     if (L.teamYear >= team.years) { ev.push(d); finish(L, "独立リーグで4年間戦い、ユニフォームを脱いだ"); return ev; }
-    if (rank(cohort, L) <= 600) ev.push(d);
+    if (rank(cohort, L) <= 600 || L.boost) ev.push(d);
     return ev;
   }
 
@@ -289,14 +290,14 @@ export function endYear(L, cohort, rng = Math.random) {
       break;
     case "univ": {
       // 実力が足りなければ、そもそもプロ志望届を出さない
-      const d = r <= 800 ? runDraft(L, cohort, rng, "adult") : null;
+      const d = r <= 800 || L.boost ? runDraft(L, cohort, rng, "adult") : null;
       if (d) ev.push(d);
       if (d && d.ok) setTeam(L, "pro");
       else L.pending = { kind: "path", stage: "univ", options: [...(r <= 1500 ? ["corp"] : []), "indep", "retire"], rank: r };
       break;
     }
     case "corp": {
-      const d = r <= 800 ? runDraft(L, cohort, rng, "adult") : null;
+      const d = r <= 800 || L.boost ? runDraft(L, cohort, rng, "adult") : null;
       if (d) ev.push(d);
       if (d && d.ok) setTeam(L, "pro");
       else finish(L, "社会人野球でプレーを続け、現役を退いた");
@@ -451,7 +452,7 @@ export function autoPlay(cohort, rng, opts = {}) {
       const pend = L.pending, o = pend.options, r = pend.rank;
       let key;
       if (pend.kind === "fork") key = rng() < 0.6 ? o[0] : o[1];
-      else if (o.includes("proSubmit")) key = r <= 500 ? "proSubmit" : r <= 8000 ? "univ" : "retire";
+      else if (o.includes("proSubmit")) key = r <= 500 || L.boost ? "proSubmit" : r <= 8000 ? "univ" : "retire";
       else if (pend.stage === "hs") key = r <= 8000 ? "univ" : "retire";
       else key = o.includes("corp") ? "corp" : "retire";
       choose(L, key, cohort, rng);
