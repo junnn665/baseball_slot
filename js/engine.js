@@ -50,7 +50,11 @@ export const GROWTH = [
 export const ABIL = {
   batter:  [["contact", "ミート"], ["power", "パワー"], ["speed", "走力"], ["arm", "肩力"], ["field", "守備"]],
   pitcher: [["velo", "球速"], ["control", "制球"], ["stamina", "スタミナ"], ["breaking", "変化球"], ["kire", "キレ"]],
+  two:     [["contact", "ミート"], ["power", "パワー"], ["speed", "走力"], ["velo", "球速"], ["control", "制球"], ["breaking", "変化球"]],
 };
+export const ROLE_LABEL = { batter: "野手", pitcher: "投手", two: "二刀流" };
+export const bats = L => L.role !== "pitcher";
+export const pitches = L => L.role !== "batter";
 export const POSITIONS = ["捕手", "一塁手", "二塁手", "三塁手", "遊撃手", "左翼手", "中堅手", "右翼手"];
 
 // roles: [ベンチ入り, レギュラー, 主力] になれる同学年内の上位%(小さいほど厳しい)
@@ -68,7 +72,7 @@ export const TEAMS = {
 
 export const STATUS_LABEL = { rookie: "見習い", out: "ベンチ外", bench: "ベンチ入り", reg: "レギュラー", star: "" };
 export const STATUS_RANK = { rookie: 0, out: 0, bench: 1, reg: 2, star: 3 };
-export const starLabel = L => (L.role === "pitcher" ? "エース" : "4番");
+export const starLabel = L => (L.role === "pitcher" ? "エース" : L.role === "two" ? "エースで4番" : "4番");
 export const statusText = (L, s = L.status) => (s === "star" ? starLabel(L) : STATUS_LABEL[s] || "");
 
 export const PRO_STATUS = [
@@ -91,14 +95,15 @@ export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.
 
 /* ---------- 人生をつくる ---------- */
 // 設定6モード: 大きい出目が出やすく、ZONE も続きやすい
-export const BOOST = { shift: 0.4, zoneCont: 0.5, finalRank: 12 };
+export const BOOST = { shift: 0.4, zoneCont: 0.5, finalRank: 12, proTarget: 93 };
 
 export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false } = {}, rng = Math.random) {
   const talent = TALENTS.find(t => t.key === tk) || TALENTS[pickW(rng, TALENTS.map(t => t.w))];
   const growth = GROWTH[pickW(rng, GROWTH.map(g => g.w))];
   const vals = ABIL[role].map(() => clamp(rint(rng, 4, 13) + talent.start, 1, 99));
   return {
-    name, role, pos: role === "pitcher" ? "投手" : pos, boost: !!boost,
+    name, role, pos: role === "pitcher" ? "投手" : role === "two" ? `投手・${pos}` : pos, boost: !!boost,
+    seasons: [],
     talent: talent.key, growth: growth.key,
     vals, year: 0, age: 6,
     teamKey: "youth", teamYear: 0, status: "rookie", bestStatus: "rookie",
@@ -198,6 +203,8 @@ export function setBoostTargets(L, cohort) {
     const idx = clamp(Math.floor(arr.length * (1 - r / COHORT)), 0, arr.length - 1);
     t.push(arr[idx] + (y === 12 ? 1 : 0));
   }
+  // 高校のあとも育ち続け、数年で一軍レベル(BOOST.proTarget)に届く。30歳ごろまで維持
+  for (let y = 13; y <= 25; y++) t.push(Math.max(t[12], Math.min(BOOST.proTarget, t[12] + (y - 12) * 2)));
   L.target = t;
 }
 
@@ -289,6 +296,8 @@ export function endYear(L, cohort, rng = Math.random) {
   if (L.status !== prev) ev.push({ type: "status", from: prev, to: L.status, up: STATUS_RANK[L.status] > STATUS_RANK[prev] });
 
   const team = TEAMS[L.teamKey];
+  const stats = seasonStats(L, rng);
+  if (stats) { L.seasons.push({ label: yearLabel(L), team: L.teamKey, age: L.age, stats }); ev.push({ type: "season", stats, line: statLine(stats) }); }
   if (team.stage === "hs") ev.push(summer(L, rng));
 
   L.teamYear++; L.age++;
@@ -336,6 +345,99 @@ export function endYear(L, cohort, rng = Math.random) {
   return ev;
 }
 
+/* ---------- 1年の成績(打率・防御率など) ---------- */
+// 同じ段階の選手と比べた実力 x (おおむね -1〜1.3)
+const STAGE_BASE = { es: [15, 25], jh: [28, 30], hs: [40, 30], adult: [55, 25], pro: [88, 8] };
+function relSkill(L, keys) {
+  const st = TEAMS[L.teamKey].stage, [b, sc] = STAGE_BASE[st];
+  const ab = ABIL[L.role].map(a => a[0]);
+  const vs = keys.map(k => { const i = ab.indexOf(k); return i >= 0 ? L.vals[i] : total(L); });
+  const v = vs.reduce((a, x) => a + x, 0) / vs.length;
+  return clamp((v - b) / sc, -1.2, 1.4);
+}
+const noise = (rng, a) => (rng() * 2 - 1) * a;
+const rnd3 = x => Math.round(x * 1000) / 1000;
+
+// 試合数: 立場で決まる。プロは一軍の試合数(二軍のときは二軍成績)
+function gamesFor(L, proKey) {
+  if (L.teamKey === "pro") return { farm: 80, half: 50, first: 110, main: 135, star: 143 }[proKey];
+  return { rookie: 0, out: 0, bench: 8, reg: 30, star: 32 }[L.status] ?? 0;
+}
+
+export function seasonStats(L, rng, proKey = null) {
+  const stage = TEAMS[L.teamKey].stage;
+  if (stage === "es" || stage === "jh") return null;
+  const G = gamesFor(L, proKey);
+  if (!G) return { games: 0, farm: false };
+  const two = L.role === "two";
+  const s = { games: G, farm: proKey === "farm" };
+  if (bats(L)) {
+    const xc = relSkill(L, ["contact"]), xp = relSkill(L, ["power"]), xs = relSkill(L, ["speed"]);
+    const pa = Math.round(G * (two ? 3.2 : 4.2) * (0.92 + rng() * 0.16));
+    const ab = Math.round(pa * 0.89);
+    const avg = clamp(0.255 + 0.055 * xc + noise(rng, 0.025), 0.12, 0.42);
+    const h = Math.round(ab * avg);
+    const hr = Math.max(0, Math.round(ab * clamp(0.022 + 0.03 * xp + noise(rng, 0.008), 0, 0.12)));
+    const rbi = Math.max(hr, Math.round(hr * 2.2 + h * 0.22 + noise(rng, 4)));
+    const sb = Math.max(0, Math.round(G * clamp(0.04 + 0.12 * xs + noise(rng, 0.03), 0, 0.4)));
+    s.bat = { ab, h, avg: ab ? rnd3(h / ab) : 0, hr, rbi, sb };
+  }
+  if (pitches(L)) {
+    const x = relSkill(L, ["velo", "control", "breaking"]), xk = relSkill(L, ["velo", "kire", "breaking"]);
+    const starter = L.status === "star" || proKey === "main" || proKey === "star" || L.teamKey !== "pro";
+    const pg = Math.max(1, Math.round(G * (two ? 0.13 : starter ? 0.18 : 0.35) * (0.85 + rng() * 0.3)));
+    const ip = Math.max(1, Math.round(pg * (starter ? 6.3 + 0.8 * relSkill(L, ["stamina"]) : 1.1) * (0.9 + rng() * 0.2)));
+    const era = clamp(3.6 - 1.25 * x + noise(rng, 0.45), 0.5, 9.9);
+    const er = Math.round(ip * era / 9);
+    const k = Math.max(0, Math.round(ip * clamp(7.2 + 2.2 * xk + noise(rng, 0.8), 3, 14) / 9));
+    const dec = starter ? Math.round(pg * 0.7) : Math.round(pg * 0.15);
+    const wp = clamp(0.5 + 0.18 * x + noise(rng, 0.08), 0.1, 0.9);
+    const w = Math.round(dec * wp);
+    s.pit = { g: pg, ip, er, era: Math.round(er / ip * 9 * 100) / 100, k, w, l: dec - w };
+  }
+  return s;
+}
+
+export const fmtAvg = a => (a >= 1 ? "1.000" : "." + String(Math.round(a * 1000)).padStart(3, "0"));
+export function statLine(s) {
+  if (!s) return "";
+  if (!s.games) return "出場なし";
+  const parts = [];
+  if (s.bat) parts.push(`打率${fmtAvg(s.bat.avg)} ${s.bat.hr}本 ${s.bat.rbi}打点${s.bat.sb >= 10 ? ` ${s.bat.sb}盗塁` : ""}`);
+  if (s.pit) parts.push(`${s.pit.w}勝${s.pit.l}敗 防御率${s.pit.era.toFixed(2)} ${s.pit.k}奪三振`);
+  return (s.farm ? "二軍 " : "") + parts.join(" / ");
+}
+// 通算(プロは一軍の成績だけ)
+export function careerStats(L, filter) {
+  const ss = L.seasons.filter(x => x.stats && x.stats.games && filter(x));
+  const c = { seasons: ss.length };
+  const b = ss.filter(x => x.stats.bat).map(x => x.stats.bat);
+  if (b.length) {
+    const ab = b.reduce((a, x) => a + x.ab, 0), h = b.reduce((a, x) => a + x.h, 0);
+    c.bat = { ab, h, avg: ab ? h / ab : 0, hr: b.reduce((a, x) => a + x.hr, 0), rbi: b.reduce((a, x) => a + x.rbi, 0), sb: b.reduce((a, x) => a + x.sb, 0) };
+  }
+  const p = ss.filter(x => x.stats.pit).map(x => x.stats.pit);
+  if (p.length) {
+    const ip = p.reduce((a, x) => a + x.ip, 0), er = p.reduce((a, x) => a + x.er, 0);
+    c.pit = { ip, era: ip ? er / ip * 9 : 0, w: p.reduce((a, x) => a + x.w, 0), l: p.reduce((a, x) => a + x.l, 0), k: p.reduce((a, x) => a + x.k, 0) };
+  }
+  return c;
+}
+export function careerLine(c) {
+  const parts = [];
+  if (c.bat) parts.push(`打率${fmtAvg(c.bat.avg)} ${c.bat.h}安打 ${c.bat.hr}本塁打 ${c.bat.rbi}打点`);
+  if (c.pit) parts.push(`${c.pit.w}勝${c.pit.l}敗 防御率${c.pit.era.toFixed(2)} ${c.pit.k}奪三振`);
+  return parts.join(" / ");
+}
+function titleName(L, st, rng) {
+  const opts = [];
+  if (st && st.bat) { opts.push(["首位打者", st.bat.avg], ["本塁打王", st.bat.hr / 40], ["打点王", st.bat.rbi / 110]); if (st.bat.sb >= 25) opts.push(["盗塁王", st.bat.sb / 40]); }
+  if (st && st.pit) { opts.push(["最優秀防御率", 2.5 / Math.max(0.5, st.pit.era)], ["最多勝", st.pit.w / 15], ["最多奪三振", st.pit.k / 180]); }
+  if (!opts.length) return "タイトル";
+  opts.sort((a, b) => b[1] - a[1] + noise(rng, 0.15));
+  return opts[0][0];
+}
+
 /* ---------- 夏の大会(1試合ずつ) ---------- */
 export const LOCAL_ROUNDS = ["1回戦", "2回戦", "3回戦", "4回戦", "準々決勝", "準決勝", "決勝"];
 export const KOSHIEN_ROUNDS = ["1回戦", "2回戦", "3回戦", "準々決勝", "準決勝", "決勝"];
@@ -377,17 +479,19 @@ function makeGame(L, rng, stage, round, win, playing, used) {
   }
   // 自分の成績
   if (playing) {
-    const t = total(L);
-    if (L.role === "pitcher") {
+    const t = total(L), parts = [];
+    if (pitches(L)) {
       const ip = L.status === "star" ? (win ? 9 : rint(rng, 5, 9)) : rint(rng, 1, 4);
       const k = Math.max(0, Math.round(ip * (0.4 + t / 120) + rint(rng, -2, 2)));
-      g.note = `${ip}回 ${k}奪三振 ${Math.min(theirs, rint(rng, 0, theirs))}失点`;
-    } else {
+      parts.push(`${ip}回 ${k}奪三振 ${Math.min(theirs, rint(rng, 0, theirs))}失点`);
+    }
+    if (bats(L)) {
       const ab = rint(rng, 3, 5);
       let h = 0; for (let i = 0; i < ab; i++) if (rng() < 0.12 + t / 300) h++;
       const hr = h > 0 && rng() < t / 400 ? 1 : 0;
-      g.note = `${ab}打数${h}安打${hr ? " 1本塁打" : ""}${h ? ` ${rint(rng, 0, h + hr)}打点` : ""}`;
+      parts.push(`${ab}打数${h}安打${hr ? " 1本塁打" : ""}${h ? ` ${rint(rng, 0, h + hr)}打点` : ""}`);
     }
+    g.note = parts.join("・");
   }
   return g;
 }
@@ -431,6 +535,9 @@ function endProYear(L, rng) {
   const t = total(L);
   const st = proStatus(t);
   const P = L.pro;
+  const label = yearLabel(L);
+  const stats = seasonStats(L, rng, st.key);
+  L.seasons.push({ label, team: "pro", age: L.age, stats, pro: true });
   P.years++;
   L.teamYear++; L.age++;
   if (STATUS_IDX(st.key) > STATUS_IDX(P.best)) P.best = st.key;
@@ -438,10 +545,11 @@ function endProYear(L, rng) {
   let title = false;
   if (st.key === "main" && rng() < 0.08) title = true;
   if (st.key === "star" && rng() < 0.3) title = true;
-  if (title) P.titles++;
+  let titleLabel = "";
+  if (title) { P.titles++; titleLabel = titleName(L, stats, rng); (P.titleList = P.titleList || []).push(titleLabel); }
   P.farmRun = STATUS_IDX(st.key) <= (L.age >= 28 ? 1 : 0) ? P.farmRun + 1 : 0;
   P.log.push({ age: L.age - 1, status: st.key, title });
-  ev.push({ type: "pro", status: st.key, label: st.name, title });
+  ev.push({ type: "pro", status: st.key, label: st.name, title, titleLabel, line: statLine(stats) });
   // 高卒は育成期間が長めにもらえる
   const grace = L.draft && L.draft.age <= 18 ? 6 : 4;
   if (P.farmRun >= 3 && P.years >= grace) finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ");

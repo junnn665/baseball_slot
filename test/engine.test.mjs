@@ -85,3 +85,26 @@ test("設定6は素質に関係なく、高3夏にプロ級(上位十数位)の�
     assert.ok(r <= 20, `rank ${r}`);
   }
 });
+
+test("二刀流は6本のリールで、打撃と投球の両方の成績が出る", () => {
+  const rng = E.makeRng(5);
+  let saw = 0;
+  for (let i = 0; i < 400 && saw < 20; i++) {
+    const L = E.autoPlay(cohort, rng, { role: "two" });
+    assert.equal(L.vals.length, 6);
+    for (const x of L.seasons) if (x.stats && x.stats.games) { assert.ok(x.stats.bat && x.stats.pit); saw++; }
+  }
+  assert.ok(saw > 0);
+});
+
+test("成績の数字はありえる範囲", () => {
+  const rng = E.makeRng(6);
+  for (let i = 0; i < 300; i++) {
+    const L = E.autoPlay(cohort, rng, { boost: i % 2 === 0 });
+    for (const x of L.seasons) {
+      const s = x.stats; if (!s || !s.games) continue;
+      if (s.bat) { assert.ok(s.bat.avg >= 0 && s.bat.avg < 0.5); assert.ok(s.bat.h <= s.bat.ab); assert.ok(s.bat.rbi >= s.bat.hr); }
+      if (s.pit) { assert.ok(s.pit.era >= 0 && s.pit.era < 15); assert.ok(s.pit.ip >= 1); }
+    }
+  }
+});

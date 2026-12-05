@@ -56,7 +56,7 @@ export async function renderCardPNG(L, S, lifeNo) {
   box(X + 468, `高3夏 同学年${fmt(COHORT)}人中`, fmt(S.hsRank), "位");
 
   // 能力
-  const ab = ABIL[L.role], bw = (W - 2 * X - 4 * 16) / 5;
+  const ab = ABIL[L.role], n = ab.length, bw = (W - 2 * X - (n - 1) * 16) / n;
   ab.forEach(([, label], i) => {
     const x = X + i * (bw + 16), v = L.vals[i], [, letter, col] = gradeOf(v);
     g.fillStyle = "#00000055"; rr(g, x, 660, bw, 170, 22); g.fill();
@@ -68,11 +68,16 @@ export async function renderCardPNG(L, S, lifeNo) {
   });
 
   // 歩み
-  g.fillStyle = "#f4f1e8"; g.font = `700 36px ${sans}`;
-  const path = S.path.slice(1).join(" → ");
-  wrap(g, path, X, 900, W - 2 * X, 48);
+  const row = S.statRows && S.statRows[0];
+  if (row) { // 通算成績
+    g.fillStyle = "#8fb3a2"; g.font = `700 28px ${sans}`; g.fillText(row[0], X, 885);
+    g.fillStyle = "#ffd36b"; g.font = `36px ${dot}`; wrap(g, row[1], X, 935, W - 2 * X, 46);
+  } else {
+    g.fillStyle = "#f4f1e8"; g.font = `700 36px ${sans}`;
+    wrap(g, S.path.slice(1).join(" → "), X, 900, W - 2 * X, 48);
+  }
   g.fillStyle = "#8fb3a2"; g.font = `500 32px ${sans}`;
-  wrap(g, S.reason, X, 1020, W - 2 * X, 44);
+  wrap(g, S.reason, X, 1050, W - 2 * X, 44);
 
   g.fillStyle = "#ffffff14"; rr(g, X, 1110, W - 2 * X, 90, 45); g.fill();
   g.fillStyle = "#f4f1e8"; g.font = `700 34px ${sans}`;

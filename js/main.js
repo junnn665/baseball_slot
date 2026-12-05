@@ -88,6 +88,7 @@ function initTitle() {
 function paintRole() {
   [...$("segRole").children].forEach(b => b.classList.toggle("on", b.dataset.role === role));
   $("posField").hidden = role === "pitcher";
+  $("posField").querySelector("span").textContent = role === "two" ? "投げないときの守備位置" : "守備位置";
 }
 function paintTitleFoot() {
   U.lifeNo = store.get("lives", 0) + 1;
@@ -171,6 +172,8 @@ function randTier() { const w = E.BASE_W; let u = Math.random() * 100; for (let 
 
 function buildReels() {
   const ab = E.ABIL[L.role];
+  $("reels").style.setProperty("--n", ab.length);
+  $("reels").dataset.n = ab.length;
   $("reels").innerHTML = ab.map(([key, label], i) => `
     <div class="reel" data-i="${i}">
       <div class="rhead"><span class="rname">${label}</span><span class="rval"><span class="grade"></span><span class="val"></span></span></div>
@@ -256,7 +259,7 @@ async function animateSpin(res, opt = {}) {
   if (res.awaken) { Sound.siren(); shake(); fx.burst(RAINBOW, 140); await cutin("覚醒", "全能力 +10", "", true, 1800); }
   if (perfect) {
     Sound.perfect(); shake(); flash("rainbow"); fx.burst(RAINBOW, 220);
-    await cutin("全打席長打", "5本すべてが大きく伸びた", "", true, 2200);
+    await cutin("全打席長打", `${res.tiers.length}本すべてが大きく伸びた`, "", true, 2200);
   } else if (res.tiers.includes(5)) {
     Sound.grand(); flash("rainbow"); fx.burst(RAINBOW, 110);
     await cutin("満塁ホームラン", `${E.ABIL[L.role][res.tiers.indexOf(5)][1]}が大きく伸びた`, "", true);
@@ -326,6 +329,13 @@ async function freezeSeq() {
   flash("rainbow");
 }
 
+function addLogStats(line) {
+  const li = $("log").firstElementChild;
+  if (!li || !line) return;
+  const st = document.createElement("span");
+  st.className = "st"; st.textContent = line;
+  li.appendChild(st);
+}
 function addLog(res, from, to) {
   const li = document.createElement("li");
   const label = E.yearLabel(L);
@@ -435,9 +445,13 @@ async function showEvents(evs) {
     } else if (ev.type === "draft") {
       await draftScreen(ev);
       show("scrSlot"); buildReels(); paintAll();
+    } else if (ev.type === "season") {
+      addLogStats(ev.line);
+      if (ev.stats.games) { ticker(`今季：${ev.line}`, "hot"); await sleep(U.fast ? 250 : 1100); }
     } else if (ev.type === "pro") {
-      if (ev.title) { Sound.grand(); fx.burst(RAINBOW, 120); await cutin("タイトル獲得", `プロ${L.pro.years}年目`, "", true, 1800); }
-      ticker(`プロ${L.pro.years}年目：${ev.label}`, ev.status === "farm" ? "" : "hot");
+      addLogStats(ev.line);
+      if (ev.title) { Sound.grand(); fx.burst(RAINBOW, 120); await cutin(ev.titleLabel || "タイトル獲得", `プロ${L.pro.years}年目・タイトル獲得`, "", true, 1800); }
+      ticker(`${ev.label}：${ev.line}`, ev.status === "farm" ? "" : "hot");
       paintStatus(); retrigger($("statusBadge"), "pop");
       await sleep(U.fast ? 300 : 900);
     }
@@ -622,6 +636,17 @@ function showResult() {
   if (P) extras.push(`プロ ${P.years}年・一軍 ${P.first}年${P.titles ? `・タイトル ${P.titles}回` : ""}`);
   if (L.zoneCount) extras.push(`ZONE ${L.zoneCount}回`);
   if (L.grands) extras.push(`満塁弾 ${L.grands}本`);
+  if (P && P.titleList) extras.push(...Object.entries(P.titleList.reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {})).map(([t, n]) => `${t}${n > 1 ? ` ×${n}` : ""}`));
+  // 通算成績
+  const statRows = [];
+  const proC = P ? E.careerStats(L, x => x.pro && !x.stats.farm) : null;
+  if (proC && proC.seasons) statRows.push(["プロ通算（一軍）", E.careerLine(proC)]);
+  else if (P) statRows.push(["プロ通算", "一軍出場なし"]);
+  const hsC = E.careerStats(L, x => x.team.startsWith("hs"));
+  if (hsC.seasons) statRows.push(["高校通算", E.careerLine(hsC)]);
+  const bestYr = bestSeason(L);
+  if (bestYr) statRows.push([`最高の1年（${bestYr.label}）`, E.statLine(bestYr.stats)]);
+  S.statRows = statRows;
 
   $("card").dataset.tier = S.tier;
   $("card").innerHTML = `
@@ -633,6 +658,7 @@ function showResult() {
       <div><span>高3夏 同学年${fmt(E.COHORT)}人中</span><b>${fmt(S.hsRank)}<small>位</small></b></div>
     </div>
     <div class="card-abil">${ab.map(([k, label], i) => { const [, g, c] = E.gradeOf(L.vals[i]); return `<div><span>${label}</span><b style="color:${c}">${g}</b></div>`; }).join("")}</div>
+    ${statRows.length ? `<dl class="card-stats">${statRows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
     <ul class="card-path">${pathItems.join("")}</ul>
     ${extras.length ? `<div class="card-reveal">${extras.map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
     <div class="card-reveal"><span>素質 <b>${S.talent}</b></span><span>成長の型 <b>${S.growth}</b></span></div>
@@ -641,6 +667,14 @@ function showResult() {
   show("scrResult");
   if (S.tier >= 2) { fx.burst(S.tier >= 3 ? RAINBOW : ["#ffb21e", "#fff"], 120); Sound.fanfare(); }
   U.auto = false; $("btnAuto").setAttribute("aria-pressed", "false");
+}
+
+// いちばん良かった年(プロ優先)
+function bestSeason(L) {
+  const ss = L.seasons.filter(x => x.stats && x.stats.games && !x.stats.farm);
+  const pool = ss.some(x => x.pro) ? ss.filter(x => x.pro) : ss;
+  const score = x => (x.stats.bat ? x.stats.bat.avg * 3 + x.stats.bat.hr / 15 : 0) + (x.stats.pit ? 4 - x.stats.pit.era + x.stats.pit.w / 5 : 0);
+  return pool.sort((a, b) => score(b) - score(a))[0] || null;
 }
 
 async function cardBlob() {
@@ -667,7 +701,7 @@ function openOdds() {
     <p>毎年、能力ごとに1本ずつリールが回り、止まった打席結果のぶん能力が伸びます。上手くなるほど伸びにくくなります。</p>
     <h3>リールの出目（素質も補正もないとき）</h3>
     <table><tr><th>出目</th><th>伸び</th><th>割合</th></tr>${rows}</table>
-    <p class="note">隠れた「素質」と「成長の型」、所属チーム、立場（レギュラーは実戦で伸びる）、ZONE中かどうかで、大きい出目が出やすくなったり、出にくくなったりします。1年で HR 以上が3つ以上出るか、ツーベース以上で5本とも同じ出目がそろうと ZONE RUSH（2年間）。RUSH の最終年には 25% で1年継続します。</p>
+    <p class="note">隠れた「素質」と「成長の型」、所属チーム、立場（レギュラーは実戦で伸びる）、ZONE中かどうかで、大きい出目が出やすくなったり、出にくくなったりします。1年で HR 以上が3つ以上出るか、ツーベース以上で全部のリールが同じ出目にそろうと ZONE RUSH（2年間）。RUSH の最終年には 25% で1年継続します。</p>
     <h3>予告の色</h3>
     <p>打席の前に、ボタンとランプが光ることがあります。色が派手なほど、大きい出目が出やすい年です。</p>
     <table><tr><th>色</th><th>意味</th></tr>

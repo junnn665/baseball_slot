@@ -128,7 +128,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #scrSlot.zone .board { border-color: #ff4fd8; box-shadow: 0 0 24px #ff4fd855, inset 0 0 20px #000; }
 @keyframes blink { 50% { opacity: .55; } }
 
-.reels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.reels { display: grid; grid-template-columns: repeat(var(--n, 5), 1fr); gap: 6px; }
+.reels[data-n="6"] { gap: 4px; }
+.reels[data-n="6"] .cell .sym { font-size: 21px; }
+.reels[data-n="6"] .cell.t5 .sym { font-size: 17px; }
+.reels[data-n="6"] .rname { font-size: 10px; }
 .reel { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .rhead { text-align: center; line-height: 1.15; }
 .rname { display: block; font-size: 11px; color: var(--dim); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -239,7 +243,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .card-score span { font-size: 11px; color: var(--dim); }
 .card-score b { display: block; font-family: var(--dot); font-size: 30px; font-weight: 400; color: var(--chalk); line-height: 1.1; }
 .card-score b small { font-size: 13px; }
-.card-abil { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; text-align: center; }
+.card-abil { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; text-align: center; }
 .card-abil div { background: #00000044; border-radius: 8px; padding: 6px 2px; }
 .card-abil span { font-size: 10px; color: var(--dim); display: block; }
 .card-abil b { font-family: var(--dot); font-size: 20px; font-weight: 400; }
@@ -391,3 +395,11 @@ body.boost .title-board { border-color: var(--led); box-shadow: inset 0 0 0 6px 
 @keyframes rowIn { 0% { background: #fff; color: #000; } 100% { } }
 .ladder section.folded ol { display: none; }
 .ladder section.koshien { border-color: #ffb21e55; background: #ffb21e0c; }
+
+/* 成績 */
+.log li .st { grid-column: 1 / -1; font-size: 11px; color: var(--led2); font-family: var(--dot); margin-top: -2px; }
+.card-stats { margin: 0; display: grid; grid-template-columns: 1fr; gap: 2px; background: #00000044; border-radius: 12px; padding: 10px 12px; }
+.card-stats dt { font-size: 11px; color: var(--dim); }
+.card-stats dd { margin: 0 0 6px; font-family: var(--dot); font-size: 14px; line-height: 1.5; }
+.card-stats dd:last-child { margin-bottom: 0; }
+.seg { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
