@@ -1,6 +1,6 @@
 // 白球ライフ — 画面と演出
 import * as E from "./engine.js";
-import { Sound } from "./audio.js";
+import { Sound, SOUND_STYLES } from "./audio.js";
 import { renderCardPNG } from "./share.js";
 
 const $ = id => document.getElementById(id);
@@ -108,7 +108,8 @@ async function start() {
   $("log").innerHTML = "";
   buildReels();
   paintAll();
-  $("scrSlot").classList.remove("zone");
+  $("scrSlot").classList.remove("zone", "reach");
+  Sound.bgmStop();
   ticker("タップして、1年目の打席へ");
   show("scrSlot");
   await runLife();
@@ -127,8 +128,13 @@ async function runLife() {
     }
     paintAll();
     await waitSpin();
-    const res = E.spin(L);
-    await animateSpin(res);
+    const res = E.spin(L, Math.random, devForce());
+    // 大当たりのときだけ、まれにフリーズ
+    const big = res.tiers.includes(5) || res.awaken;
+    const freeze = DEV.get("fx") === "freeze" || !U.fast && ((big && Math.random() < 0.2) || (Math.max(...res.tiers) >= 4 && Math.random() < 0.01));
+    if (freeze) await freezeSeq();
+    else await premonition(E.preLevel(res));
+    await animateSpin(res, { freeze });
     const ev = E.endYear(L, cohort);
     await showEvents(ev);
     if (!L.done && !L.pending) { paintAll(true); }
@@ -175,9 +181,9 @@ function paintPlate(i, animate = false) {
   if (animate) { retrigger(val, "bump"); if (changed) retrigger(g, "pop"); }
 }
 
-async function animateSpin(res) {
+async function animateSpin(res, opt = {}) {
   Sound.spin();
-  ticker(`${E.yearLabel(L)}の打席…`);
+  ticker(opt.freeze ? "…………" : `${E.yearLabel(L)}の打席…`, opt.freeze ? "hot" : "");
   const n = res.tiers.length;
   const anims = [];
   let bigSoFar = 0;
@@ -187,7 +193,7 @@ async function animateSpin(res) {
     el.classList.remove("hit", "t5");
     const strip = el.querySelector(".strip");
     strip.getAnimations().forEach(a => a.cancel());
-    const fillers = U.fast ? 6 : 14 + i * 4;
+    const fillers = U.fast || opt.freeze ? 6 : 14 + i * 4;
     let html = strip.lastElementChild ? strip.lastElementChild.outerHTML : "";
     for (let k = 0; k < fillers; k++) html += cellHTML(randTier());
     html += cellHTML(res.tiers[i], res.gains[i]);
@@ -195,23 +201,29 @@ async function animateSpin(res) {
     const dist = (fillers + 1) * CELL_H;
     anims.push({ el, strip, dist });
   }
-  // 全部いっしょに回し始めて、左から順に止める
+  // 全部いっしょに回し始めて、左から順に止める(フリーズのときは一斉に止まる)
   anims.forEach(({ strip, dist }, i) => {
-    const dur = U.fast ? 220 + i * 50 : 620 + i * 190;
+    const dur = opt.freeze ? 260 : U.fast ? 220 + i * 50 : 620 + i * 190;
     anims[i].a = strip.animate([{ transform: "translateY(0)" }, { transform: `translateY(-${dist}px)` }],
       { duration: dur, easing: "cubic-bezier(.12,.75,.25,1)", fill: "forwards" });
   });
-  let teased = false;
+  let reachBeat = 0;
   for (let i = 0; i < n; i++) {
     await anims[i].a.finished;
     land(i);
-    // 先に止まったリールで大当たりが2つ出たら、残りをじらす
-    if (!U.fast && !teased && bigSoFar >= 2 && i < n - 1) {
-      teased = true;
-      ticker("チャンス！", "hot");
-      for (let j = i + 1; j < n; j++) anims[j].a.updatePlaybackRate(0.35);
+    // 先に止まったリールで大当たりが2つ出たら、リーチ。残りをじらす
+    if (!U.fast && !opt.freeze && !reachBeat && bigSoFar >= 2 && i < n - 1) {
+      $("scrSlot").classList.add("reach");
+      Sound.reach();
+      ticker("リーチ！ 残りのリールに注目", "hot");
+      retrigger($("reachTag"), "on");
+      reachBeat = setInterval(() => Sound.heartbeat(), 650);
+      for (let j = i + 1; j < n; j++) anims[j].a.updatePlaybackRate(0.3 - (j - i - 1) * 0.04);
     }
   }
+  if (reachBeat) { clearInterval(reachBeat); await sleep(250); $("scrSlot").classList.remove("reach"); }
+  $("btnSpin").removeAttribute("data-pre");
+  $("preLamp").removeAttribute("data-pre");
 
   function land(i) {
     const t = res.tiers[i], el = reelEl(i);
@@ -231,16 +243,78 @@ async function animateSpin(res) {
   addLog(res, totalBefore, after);
 
   // 演出
-  if (res.awaken) { Sound.siren(); $("app").classList.add("shake"); setTimeout(() => $("app").classList.remove("shake"), 500); fx.burst(RAINBOW, 140); await cutin("覚醒", "全能力 +10", "", true, 1800); }
-  if (res.tiers.includes(5)) { Sound.grand(); fx.burst(RAINBOW, 110); await cutin("満塁ホームラン", `${E.ABIL[L.role][res.tiers.indexOf(5)][1]}が大きく伸びた`, "", true); }
-  else if (best === 4) { Sound.hr(); fx.burst(["#ff9a1f", "#ffd36b", "#f4f1e8"], 50); }
-  if (res.zoneIn) { Sound.zone(); $("scrSlot").classList.add("zone"); await cutin("ZONE突入", "2年間、伸びやすくなる", "#ff4fd8", true); }
+  const perfect = res.tiers.every(t => t >= 3);
+  if (res.awaken) { Sound.siren(); shake(); fx.burst(RAINBOW, 140); await cutin("覚醒", "全能力 +10", "", true, 1800); }
+  if (perfect) {
+    Sound.perfect(); shake(); flash("rainbow"); fx.burst(RAINBOW, 220);
+    await cutin("全打席長打", "5本すべてが大きく伸びた", "", true, 2200);
+  } else if (res.tiers.includes(5)) {
+    Sound.grand(); flash("rainbow"); fx.burst(RAINBOW, 110);
+    await cutin("満塁ホームラン", `${E.ABIL[L.role][res.tiers.indexOf(5)][1]}が大きく伸びた`, "", true);
+  } else if (best === 4) { Sound.hr(); flash("gold"); fx.burst(["#ff9a1f", "#ffd36b", "#f4f1e8"], 50); }
+  if (res.zoneIn) {
+    Sound.zone(); $("scrSlot").classList.add("zone"); paintZone(); flash("rainbow");
+    await cutin("ZONE RUSH 突入", "2年間、大きい出目が出やすくなる", "#ff4fd8", true, 1800);
+    Sound.bgmStart();
+  } else if (res.zoneCont) {
+    Sound.kyuin(2); flash("rainbow"); paintZone();
+    await cutin("ZONE 継続", "もう1年、RUSHが続く", "#ff4fd8", true, 1600);
+  } else if (res.inZone && L.zone === 0) {
+    Sound.bgmStop(); ticker("ZONE RUSH 終了");
+    await sleep(700);
+  }
   if (res.injury) { Sound.bad(); await cutin("ケガ", "この1年はあまり伸びなかった", "#ff4d4d"); }
   $("scrSlot").classList.toggle("zone", L.zone > 0);
+  paintZone();
 
   const gained = res.after.reduce((a, b) => a + b, 0) - res.before.reduce((a, b) => a + b, 0);
   ticker(res.injury ? "ケガに泣いた1年" : gained >= 30 ? "とんでもない1年だった！" : gained >= 15 ? "大きく伸びた1年" : gained > 0 ? "こつこつ積み上げた1年" : "思うようにいかない1年", res.injury ? "bad" : gained >= 15 ? "hot" : "");
   await sleep(450);
+}
+
+function shake() { retrigger($("app"), "shake"); setTimeout(() => $("app").classList.remove("shake"), 500); }
+function flash(kind) { const el = $("flash"); el.dataset.k = kind; retrigger(el, "on"); }
+function paintZone() {
+  $("zoneTag").textContent = L.zone > 0 ? `ZONE RUSH 残り${L.zone}年` : "ZONE";
+  if (L.zone <= 0) Sound.bgmStop();
+}
+
+/* ---------- 確認用 (?fx=perfect / grand / zone / freeze / reach) ---------- */
+const DEV = new URLSearchParams(location.search);
+function devForce() {
+  const k = DEV.get("fx");
+  const F = {
+    perfect: { tiers: [3, 4, 3, 5, 4] }, grand: { tiers: [1, 2, 5, 1, 0] }, freeze: { tiers: [2, 5, 3, 1, 2] },
+    zone: { tiers: [4, 4, 4, 1, 2] }, reach: { tiers: [4, 5, 1, 2, 4] },
+  }[k];
+  return F ? { injury: false, awaken: false, ...F } : null;
+}
+
+/* ---------- 予告とフリーズ ---------- */
+const PRE_TEXT = ["", "", "", "赤予告…！", "金予告！ HR以上確定", "虹予告！！ 満塁弾確定"];
+async function premonition(level) {
+  if (!level) return;
+  const c = E.PRE_COLORS[level];
+  $("btnSpin").dataset.pre = level;
+  $("preLamp").dataset.pre = level;
+  $("preLamp").style.setProperty("--c", c === "rainbow" ? "#ff4fd8" : c);
+  Sound.pre(level);
+  if (level >= 3) ticker(PRE_TEXT[level], "hot");
+  if (level >= 4) flash(level === 5 ? "rainbow" : "gold");
+  if (level === 5) shake();
+  await sleep([0, 250, 300, 700, 1000, 1300][level]);
+}
+async function freezeSeq() {
+  const el = $("freeze");
+  Sound.bgmStop();
+  el.className = "freeze on";
+  Sound.freeze();
+  await sleepRaw(1700);
+  el.className = "freeze on hit";
+  Sound.freezeHit();
+  await sleepRaw(1100);
+  el.className = "freeze";
+  flash("rainbow");
 }
 
 function addLog(res, from, to) {
@@ -443,6 +517,7 @@ async function draftScreen(ev) {
 
 /* ---------- 結果 ---------- */
 function showResult() {
+  Sound.bgmStop();
   const S = E.summary(L, cohort);
   U.summary = S;
   const lives = store.get("lives", 0) + 1;
@@ -508,7 +583,16 @@ function openOdds() {
     <p>毎年、能力ごとに1本ずつリールが回り、止まった打席結果のぶん能力が伸びます。上手くなるほど伸びにくくなります。</p>
     <h3>リールの出目（素質も補正もないとき）</h3>
     <table><tr><th>出目</th><th>伸び</th><th>割合</th></tr>${rows}</table>
-    <p class="note">隠れた「素質」と「成長の型」、所属チーム、立場（レギュラーは実戦で伸びる）、ZONE中かどうかで、大きい出目が出やすくなったり、出にくくなったりします。1年で HR 以上が3つ以上出るか、ツーベース以上で5本とも同じ出目がそろうと ZONE（2年間）。</p>
+    <p class="note">隠れた「素質」と「成長の型」、所属チーム、立場（レギュラーは実戦で伸びる）、ZONE中かどうかで、大きい出目が出やすくなったり、出にくくなったりします。1年で HR 以上が3つ以上出るか、ツーベース以上で5本とも同じ出目がそろうと ZONE RUSH（2年間）。RUSH の最終年には 25% で1年継続します。</p>
+    <h3>予告の色</h3>
+    <p>打席の前に、ボタンとランプが光ることがあります。色が派手なほど、大きい出目が出やすい年です。</p>
+    <table><tr><th>色</th><th>意味</th></tr>
+      <tr><td style="color:#38a8ff">青</td><td>ちょっと期待</td></tr>
+      <tr><td style="color:#2fd27a">緑</td><td>期待</td></tr>
+      <tr><td style="color:#ff4d4d">赤</td><td>3B 以上のチャンス大</td></tr>
+      <tr><td style="color:#ffb21e">金</td><td>HR 以上が確定</td></tr>
+      <tr><td style="color:#ff4fd8">虹</td><td>満塁弾か覚醒が確定</td></tr></table>
+    <p class="note">満塁弾の年は、まれに予告なしで画面が止まる「フリーズ」が起きます。左から2本 HR 以上がそろうと「リーチ」です。</p>
     <h3>隠れた素質（最後にわかる）</h3>
     <table>${tal}</table>
     <h3>成長の型</h3>
@@ -554,6 +638,13 @@ function bind() {
   const muted = store.get("muted", false);
   Sound.setMuted(muted); paintMute();
   $("btnMute").addEventListener("click", () => { Sound.setMuted(!Sound.muted); store.set("muted", Sound.muted); paintMute(); });
+  Sound.setStyle(store.get("sound", "std")); paintStyle();
+  $("btnStyle").addEventListener("click", () => {
+    const i = SOUND_STYLES.findIndex(x => x.key === Sound.style);
+    Sound.setStyle(SOUND_STYLES[(i + 1) % SOUND_STYLES.length].key);
+    store.set("sound", Sound.style); paintStyle();
+    Sound.unlock(); Sound.pre(4);
+  });
   $("btnAgain").addEventListener("click", () => { paintTitleFoot(); show("scrTitle"); });
   $("btnSaveImg").addEventListener("click", async () => {
     const b = await cardBlob();
@@ -573,6 +664,7 @@ function bind() {
     if ((e.key === " " || e.key === "Enter") && $("scrSlot").classList.contains("is-on") && !$("btnSpin").disabled) { e.preventDefault(); $("btnSpin").click(); }
   });
 }
+function paintStyle() { $("btnStyle").textContent = `音：${Sound.styleLabel}`; }
 function paintMute() { $("btnMute").textContent = Sound.muted ? "音なし" : "音あり"; $("btnMute").setAttribute("aria-pressed", String(Sound.muted)); }
 
 initTitle();

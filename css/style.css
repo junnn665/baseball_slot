@@ -281,3 +281,42 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .log li .chips { display: flex; gap: 3px; }
 .log li .chips i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
 .log li .d { font-family: var(--dot); color: var(--led2); }
+
+/* ---------- 予告 ---------- */
+.pre-lamp { position: absolute; right: 10px; top: -7px; width: 14px; height: 14px; border-radius: 50%; background: #ffffff10; border: 2px solid #000; }
+.pre-lamp[data-pre] { background: var(--c); box-shadow: 0 0 14px var(--c), 0 0 30px var(--c); animation: blink .25s steps(2) infinite; }
+.pre-lamp[data-pre="5"] { background: conic-gradient(#ff4fd8, #ffb21e, #2fd27a, #38a8ff, #ff4fd8); }
+.btn-spin[data-pre] { transition: none; }
+.btn-spin[data-pre="1"] { box-shadow: 0 6px 0 #1d5e94, 0 0 30px #38a8ffaa; background: radial-gradient(120% 120% at 50% 0%, #fff, #bfe3ff 60%, #38a8ff); }
+.btn-spin[data-pre="2"] { box-shadow: 0 6px 0 #17703f, 0 0 30px #2fd27aaa; background: radial-gradient(120% 120% at 50% 0%, #fff, #c6f5d9 60%, #2fd27a); }
+.btn-spin[data-pre="3"] { box-shadow: 0 6px 0 #8a1f1f, 0 0 40px #ff4d4dcc; background: radial-gradient(120% 120% at 50% 0%, #fff, #ffc9c9 55%, #ff4d4d); animation: pulse .5s ease infinite; }
+.btn-spin[data-pre="4"] { box-shadow: 0 6px 0 #8a5a00, 0 0 50px #ffb21e; background: radial-gradient(120% 120% at 50% 0%, #fff8dc, #ffd36b 50%, #e58a00); animation: pulse .4s ease infinite; }
+.btn-spin[data-pre="5"] { box-shadow: 0 6px 0 #555, 0 0 60px #ff4fd8; background: linear-gradient(90deg, #ff4fd8, #ffb21e, #2fd27a, #38a8ff, #ff4fd8); background-size: 200% 100%; animation: slide .8s linear infinite, pulse .4s ease infinite; color: #fff; text-shadow: 0 1px 4px #000; }
+@keyframes pulse { 50% { transform: scale(1.04); } }
+
+/* ---------- リーチ ---------- */
+#scrSlot.reach .hud, #scrSlot.reach .rail, #scrSlot.reach .board, #scrSlot.reach .log, #scrSlot.reach .controls { opacity: .25; transition: opacity .2s; }
+#scrSlot.reach .reel:not(.hit) .win { border-color: #fff; box-shadow: 0 0 18px #fff8; animation: blink .3s steps(2) infinite; }
+.reach-tag { position: absolute; left: 50%; top: 24%; transform: translateX(-50%) scale(0); font-family: var(--dot); font-size: 44px; letter-spacing: .2em; color: #ff4d4d; text-shadow: 0 0 20px #ff4d4d, 0 0 2px #fff; pointer-events: none; opacity: 0; }
+.reach-tag.on { animation: reachIn 1.2s ease both; }
+@keyframes reachIn { 0% { opacity: 0; transform: translateX(-50%) scale(2.4); } 20% { opacity: 1; transform: translateX(-50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) scale(1); } }
+
+/* ---------- ZONE RUSH ---------- */
+#scrSlot.zone { background: linear-gradient(180deg, #2a0b2600, #2a0b26aa 40%, #0b1a2aaa), radial-gradient(80% 50% at 50% 0%, #ff4fd833, transparent); animation: rushBg 3s linear infinite; }
+@keyframes rushBg { 0%, 100% { box-shadow: inset 0 0 0 3px #ff4fd8; } 25% { box-shadow: inset 0 0 0 3px #ffb21e; } 50% { box-shadow: inset 0 0 0 3px #2fd27a; } 75% { box-shadow: inset 0 0 0 3px #38a8ff; } }
+#scrSlot.zone .rail .lamp.now { background: #ff4fd8; box-shadow: 0 0 10px #ff4fd8; }
+#scrSlot.zone .zone-tag { font-size: 13px; padding: 3px 12px; }
+
+/* ---------- 光と暗転 ---------- */
+.flash { position: fixed; inset: 0; pointer-events: none; z-index: 12; opacity: 0; }
+.flash[data-k="gold"] { background: radial-gradient(circle, #ffd36b, #ffb21e88 50%, transparent 80%); }
+.flash[data-k="rainbow"] { background: linear-gradient(135deg, #ff4fd8, #ffb21e, #2fd27a, #38a8ff); mix-blend-mode: screen; }
+.flash.on { animation: flash .7s ease-out both; }
+@keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
+.freeze { position: fixed; inset: 0; z-index: 15; background: #000; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; }
+.freeze b { font-family: var(--dot); font-size: 48px; letter-spacing: .3em; color: #fff; opacity: 0; }
+.freeze.on { opacity: 1; pointer-events: auto; animation: freezeIn .15s steps(3); }
+.freeze.on b { animation: blink .6s steps(2) infinite; opacity: .15; }
+.freeze.hit { background: #fff; transition: background .1s; }
+.freeze.hit b { opacity: 1; color: #000; animation: none; background: linear-gradient(90deg, #ff4fd8, #ffb21e, #2fd27a, #38a8ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 56px; }
+@keyframes freezeIn { 0% { opacity: 0; } 50% { opacity: 1; } 75% { opacity: .3; } 100% { opacity: 1; } }

@@ -154,6 +154,9 @@ export function spin(L, rng = Math.random, force = null) {
   L.vals = L.vals.map((v, i) => clamp(v + gains[i] - decline[i], 1, 99));
   const wasZone = L.zone > 0;
   if (L.zone > 0) L.zone--;
+  // ZONE の最終年に、まれに1年延長(継続)
+  const zoneCont = wasZone && L.zone === 0 && (force && "zoneCont" in force ? !!force.zoneCont : rng() < 0.25);
+  if (zoneCont) L.zone = 1;
   const big = tiers.filter(t => t >= 4).length;
   const allSame = tiers.every(t => t === tiers[0]) && tiers[0] >= 2;
   const zoneIn = !wasZone && (big >= 3 || allSame) && (force ? force.zone !== false : true);
@@ -163,7 +166,7 @@ export function spin(L, rng = Math.random, force = null) {
   L.grands += tiers.filter(t => t === 5).length;
   L.lamps[L.year] = Math.max(...tiers);
   L.year++;
-  return { tiers, gains, decline, before, injury, awaken, zoneIn, inZone: wasZone, after: L.vals.slice() };
+  return { tiers, gains, decline, before, injury, awaken, zoneIn, zoneCont, inZone: wasZone, zoneLeft: L.zone, after: L.vals.slice() };
 }
 
 /* ---------- 順位 ---------- */
@@ -469,4 +472,21 @@ export function estimateOdds(cohort, n = 20000, seed = 777) {
     if (L.bestStatus === "star") c.ace++;
   }
   return c;
+}
+
+/* ---------- 予告(回す前に出る色) ---------- */
+// 0:なし 1:青 2:緑 3:赤 4:金 5:虹。金は HR 以上、虹は満塁弾か覚醒が確定。
+export const PRE_COLORS = [null, "#38a8ff", "#2fd27a", "#ff4d4d", "#ffb21e", "rainbow"];
+export const PRE_NAMES = ["なし", "青", "緑", "赤", "金", "虹"];
+export const PRE_TABLE = [
+  [85, 13, 2, 0, 0, 0],   // 最高の出目が F
+  [70, 22, 8, 0, 0, 0],   // H
+  [45, 33, 18, 4, 0, 0],  // 2B
+  [25, 30, 30, 15, 0, 0], // 3B
+  [8, 15, 27, 30, 20, 0], // HR
+  [0, 5, 10, 25, 35, 25], // 満塁
+];
+export function preLevel(res, rng = Math.random) {
+  if (res.awaken) return 5;
+  return pickW(rng, PRE_TABLE[Math.max(...res.tiers)]);
 }

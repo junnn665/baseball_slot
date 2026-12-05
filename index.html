@@ -48,7 +48,10 @@
     <div class="title-foot">
       <button class="link" data-open="odds">確率のしくみ</button>
       <span id="bestRank"></span>
-      <button class="link" id="btnMute" aria-pressed="false">音あり</button>
+      <span>
+        <button class="link" id="btnStyle">音：スタンダード</button>
+        <button class="link" id="btnMute" aria-pressed="false">音あり</button>
+      </span>
     </div>
   </section>
 
@@ -71,6 +74,7 @@
       </div>
       <div id="totalRank" class="board-rank"></div>
       <div id="zoneTag" class="zone-tag">ZONE</div>
+      <i id="preLamp" class="pre-lamp"></i>
     </div>
 
     <div id="reels" class="reels"></div>
@@ -85,6 +89,7 @@
     </div>
 
     <div id="cutin" class="cutin"><b></b><small></small></div>
+    <div id="reachTag" class="reach-tag">REACH</div>
   </section>
 
   <!-- 分かれ道 -->
@@ -127,6 +132,8 @@
     </div>
   </div>
 
+  <div id="flash" class="flash"></div>
+  <div id="freeze" class="freeze"><b>FREEZE</b></div>
   <div id="toast" class="toast"></div>
   <canvas id="fx" class="fx"></canvas>
 </div>
