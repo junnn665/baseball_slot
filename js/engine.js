@@ -101,7 +101,8 @@ export function gradeOf(v) {
   const g = [[90, "S", "#ff4fd8"], [80, "A", "#ff9a1f"], [70, "B", "#ffd23f"], [60, "C", "#2fd27a"], [50, "D", "#38a8ff"], [40, "E", "#9fb2c8"], [30, "F", "#7d8799"], [0, "G", "#5b6474"]];
   return g.find(([min]) => v >= min);
 }
-export const kmh = v => Math.round(90 + v * 0.66);
+// 90km〜。80を超えると一段と伸び、99で165km（日本人の最速クラス）
+export const kmh = v => Math.round(90 + v * 0.66 + Math.max(0, v - 80) * 0.5);
 export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.length);
 
 /* ---------- 人生をつくる ---------- */
