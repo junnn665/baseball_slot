@@ -26,7 +26,7 @@ const U = { boost: false, auto: false, fast: false, busy: false, lifeNo: 0, summ
 const sleep = ms => sleepRaw(U.fast ? Math.min(ms, 60) : ms);
 
 /* ---------- 画面切り替え ---------- */
-const SCREENS = ["scrTitle", "scrSlot", "scrChoice", "scrDraft", "scrResult"];
+const SCREENS = ["scrTitle", "scrSlot", "scrChoice", "scrCup", "scrDraft", "scrResult"];
 function show(id) { SCREENS.forEach(k => $(k).classList.toggle("is-on", k === id)); window.scrollTo(0, 0); }
 
 let toastT = 0;
@@ -114,6 +114,12 @@ async function start() {
   Sound.bgmStop();
   ticker("タップして、1年目の打席へ");
   show("scrSlot");
+  if (DEV.get("fx") === "cup") { // 確認用: 甲子園まで勝ち進む大会を見る
+    Object.assign(L, { teamKey: "hsElite", teamYear: 2, status: "star", school: E.schoolName(Math.random, true) });
+    L.vals = L.vals.map(() => 80);
+    await cupScreen(E.summer(L, Math.random, true));
+    show("scrSlot");
+  }
   await runLife();
   showResult();
 }
@@ -419,15 +425,8 @@ async function showEvents(evs) {
         ticker(ev.to === "out" ? "ベンチから外れた…" : `${E.statusText(L, ev.from)}の座を失った`, "bad"); await sleep(1000);
       }
     } else if (ev.type === "summer") {
-      if (ev.koshien) {
-        Sound.fanfare();
-        const who = !ev.inBench ? "スタンドから応援した" : ev.playing ? "グラウンドに立った" : "ベンチで声を出した";
-        fx.burst(["#fff", "#ffb21e"], 50);
-        await cutin("甲子園出場", `${ev.round}（${who}）`, "#f4f1e8", ev.wins >= 6, 2000);
-        ticker(`夏の甲子園：${ev.round}`, "hot"); await sleep(800);
-      } else {
-        ticker(`夏の大会：${ev.round}`); await sleep(U.fast ? 300 : 1000);
-      }
+      await cupScreen(ev);
+      show("scrSlot");
     } else if (ev.type === "enter") {
       ticker(`${E.TEAMS[ev.team].name}へ`, "hot");
       $("scrSlot").classList.toggle("zone", L.zone > 0);
@@ -491,6 +490,118 @@ function choice(pend) {
       res(b.dataset.key);
     };
   });
+}
+
+/* ---------- 夏の大会 ---------- */
+async function cupScreen(ev) {
+  const scr = $("scrCup");
+  const who = !ev.inBench ? "スタンドから応援" : ev.playing ? `${E.statusText(L)}として出場` : "ベンチ入り";
+  scr.classList.remove("koshien");
+  $("cupKicker").textContent = `高校${ev.grade}年・夏`;
+  $("cupTitle").textContent = "地方大会";
+  $("cupSchool").innerHTML = `<b>${esc(ev.school || "")}</b>　${esc(L.name)}（${who}）`;
+  $("cupLog").innerHTML = "";
+  $("cupBanner").className = "cup-banner"; $("cupBanner").textContent = "";
+  $("cupNote").textContent = "";
+  clearBoard();
+  paintRounds("local", ev.games, -1);
+  show("scrCup");
+  await sleep(500);
+
+  for (let i = 0; i < ev.games.length; i++) {
+    const g = ev.games[i];
+    // 甲子園へ切り替え
+    if (g.stage === "koshien" && ev.games[i - 1].stage === "local") {
+      Sound.fanfare(); fx.burst(["#fff", "#ffb21e", "#2fd27a"], 140); flash("gold");
+      $("cupBanner").className = "cup-banner big"; $("cupBanner").textContent = "甲子園出場決定";
+      $("cupNote").textContent = "夢の舞台へ";
+      await waitCup(i, true, 1800);
+      scr.classList.add("koshien");
+      $("cupTitle").textContent = "甲子園";
+      $("cupLog").innerHTML = "";
+    }
+    paintRounds(g.stage, ev.games, i);
+    const isFinal = g.round === "決勝";
+    $("cupBanner").className = "cup-banner" + (isFinal ? " hot" : "");
+    $("cupBanner").textContent = isFinal ? (g.stage === "local" ? "あと1勝で甲子園！" : "あと1勝で全国制覇！") : "";
+    $("cupNote").textContent = "";
+    if (isFinal) { Sound.reach(); await sleep(900); }
+    await playGame(g);
+
+    // 結果
+    const last = i === ev.games.length - 1;
+    if (g.win) {
+      const champ = g.stage === "koshien" && isFinal;
+      if (champ) { Sound.perfect(); fx.burst(RAINBOW, 220); flash("rainbow"); }
+      else if (g.sayonara) { Sound.hr(); fx.burst(["#ffb21e", "#fff"], 60); }
+      else Sound.up();
+      $("cupBanner").className = "cup-banner " + (champ ? "big" : "win");
+      $("cupBanner").textContent = champ ? "全国制覇" : g.sayonara ? "サヨナラ勝ち" : "勝利";
+    } else {
+      Sound.bad();
+      $("cupBanner").className = "cup-banner lose";
+      $("cupBanner").textContent = g.stage === "koshien" ? "甲子園に散る" : "夏が終わった";
+    }
+    $("cupNote").innerHTML = g.note ? `${esc(L.name)}：<b>${esc(g.note)}</b>` : (ev.inBench ? "出番はなかった" : "スタンドから声をからした");
+    addCupLog(g);
+    paintRounds(g.stage, ev.games, i, true);
+    await waitCup(i, false, last ? 1600 : 1100, last ? "スロットに戻る" : "次の試合へ");
+  }
+}
+
+function clearBoard() {
+  for (const id of ["sbThem", "sbUs"]) [...$(id).children].forEach((td, j) => { if (j > 0) { td.textContent = ""; td.className = j === 10 ? "r" : ""; } });
+  $("sbInning").textContent = "";
+}
+function paintRounds(stage, games, cur, done = false) {
+  const rounds = stage === "local" ? E.LOCAL_ROUNDS : E.KOSHIEN_ROUNDS;
+  const mine = games.filter(g => g.stage === stage);
+  $("cupRounds").innerHTML = rounds.map((r, k) => {
+    const g = mine[k];
+    const idx = g ? games.indexOf(g) : -1;
+    let cls = "";
+    if (g && (idx < cur || (idx === cur && done))) cls = g.win ? "rw" : "rl";
+    else if (idx === cur) cls = "now";
+    return `<div class="rd ${cls}">${r.replace("準々決勝", "準々").replace("準決勝", "準決")}</div>`;
+  }).join("");
+}
+async function playGame(g) {
+  clearBoard();
+  const them = $("sbThem").children, us = $("sbUs").children;
+  them[0].textContent = g.opp; us[0].textContent = L.school || "自校";
+  $("sbRound").textContent = `${g.stage === "local" ? "地方大会" : "甲子園"} ${g.round}`;
+  let a = 0, b = 0;
+  for (let k = 0; k < 9; k++) {
+    $("sbInning").textContent = `${k + 1}回`;
+    const late = k >= 7;
+    await sleep(U.fast ? 40 : late ? 380 : 170);
+    a += g.lineTheirs[k];
+    them[k + 1].textContent = g.lineTheirs[k]; them[k + 1].className = "on" + (g.lineTheirs[k] ? " score" : "");
+    them[10].textContent = a;
+    if (g.lineTheirs[k]) Sound.stop(1);
+    // 9回裏: 勝っていればやらない(×)
+    await sleep(U.fast ? 40 : late ? 380 : 170);
+    if (k === 8 && b > a && !g.sayonara) { us[k + 1].textContent = "×"; us[k + 1].className = "on"; break; }
+    b += g.lineMine[k];
+    us[k + 1].textContent = g.lineMine[k]; us[k + 1].className = "on" + (g.lineMine[k] ? " score" : "");
+    us[10].textContent = b;
+    if (g.lineMine[k]) Sound.stop(g.lineMine[k] >= 3 ? 4 : 2);
+  }
+  $("sbInning").textContent = "試合終了";
+  await sleep(U.fast ? 80 : 300);
+}
+function addCupLog(g) {
+  const li = document.createElement("li");
+  li.className = (g.win ? "w" : "l") + (g.stage === "koshien" ? " ks" : "");
+  li.innerHTML = `<span>${g.round}</span><span>vs ${esc(g.opp)}</span><span class="sc">${g.mine}-${g.theirs}</span><span class="wl">${g.win ? "○" : "●"}</span>`;
+  $("cupLog").prepend(li);
+}
+function waitCup(i, banner, autoMs, label = "次へ") {
+  const btn = $("btnCupNext");
+  btn.querySelector("span").textContent = label;
+  if (U.auto) { btn.hidden = true; return sleep(autoMs); }
+  btn.hidden = false;
+  return new Promise(r => { btn.onclick = () => { btn.onclick = null; btn.hidden = true; r(); }; });
 }
 
 /* ---------- ドラフト ---------- */

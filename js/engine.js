@@ -225,6 +225,7 @@ function setTeam(L, key) {
   L.teamKey = key; L.teamYear = 0;
   L.path.push({ team: key, from: L.age });
   L.status = "out";
+  if (key.startsWith("hs")) L.school = schoolName(Math.random, key === "hsElite");
   if (key === "pro") { L.pro = { years: 0, first: 0, best: "farm", titles: 0, farmRun: 0, log: [] }; L.status = "bench"; }
 }
 
@@ -307,24 +308,94 @@ export function endYear(L, cohort, rng = Math.random) {
   return ev;
 }
 
-function summer(L, rng) {
+/* ---------- 夏の大会(1試合ずつ) ---------- */
+export const LOCAL_ROUNDS = ["1回戦", "2回戦", "3回戦", "4回戦", "準々決勝", "準決勝", "決勝"];
+export const KOSHIEN_ROUNDS = ["1回戦", "2回戦", "3回戦", "準々決勝", "準決勝", "決勝"];
+// 架空の学校名
+const SCHOOL_A = ["北陵", "東雲", "青嵐", "白鷺", "桜台", "緑ヶ丘", "光陽", "若葉", "星城", "翠嶺", "朝霧", "紅葉台", "大鷲", "汐見", "黎明", "雷鳴", "天雲", "銀杏", "藤ノ森", "鳴海", "早瀬", "宵月", "石楠", "霧島台", "鷹ノ巣", "千鳥", "葵ヶ丘", "橘", "蒼穹"];
+const SCHOOL_B = ["高", "学園", "工業", "商業", "実業", "学院", "第一", "総合"];
+export const schoolName = (rng, elite) => SCHOOL_A[Math.floor(rng() * SCHOOL_A.length)] + (elite ? ["学園", "学院", "大附属", "実業"][Math.floor(rng() * 4)] : "高");
+
+// 9回ぶんのスコア
+function lineScore(rng, runs, innings = 9) {
+  const line = Array(innings).fill(0);
+  for (let i = 0; i < runs; i++) line[Math.floor(rng() * innings)]++;
+  return line;
+}
+function uniqueSchool(rng, elite, used, mine) {
+  for (let k = 0; k < 30; k++) {
+    const n = schoolName(rng, elite);
+    if (!used.has(n) && n !== mine) { used.add(n); return n; }
+  }
+  return schoolName(rng, elite);
+}
+function makeGame(L, rng, stage, round, win, playing, used) {
+  const elite = L.teamKey === "hsElite";
+  const big = rng() < 0.15;
+  let mine, theirs;
+  if (win) { mine = rint(rng, 2, big ? 12 : 8); theirs = rint(rng, 0, mine - 1); }
+  else { theirs = rint(rng, 2, big ? 12 : 8); mine = rint(rng, 0, theirs - 1); }
+  const close = Math.abs(mine - theirs) === 1;
+  const sayonara = win && close && rng() < 0.4;
+  const g = {
+    stage, round, win, opp: uniqueSchool(rng, rng() < (stage === "koshien" ? 0.6 : 0.3), used, L.school),
+    mine, theirs, lineMine: lineScore(rng, mine), lineTheirs: lineScore(rng, theirs),
+    sayonara, note: "",
+  };
+  if (sayonara) { // サヨナラ: 9回裏に1点
+    g.lineMine = lineScore(rng, mine - 1, 8).concat([1]);
+  } else if (win) { // 勝っているので 9回裏はない
+    g.lineMine = lineScore(rng, mine, 8).concat([0]);
+  }
+  // 自分の成績
+  if (playing) {
+    const t = total(L);
+    if (L.role === "pitcher") {
+      const ip = L.status === "star" ? (win ? 9 : rint(rng, 5, 9)) : rint(rng, 1, 4);
+      const k = Math.max(0, Math.round(ip * (0.4 + t / 120) + rint(rng, -2, 2)));
+      g.note = `${ip}回 ${k}奪三振 ${Math.min(theirs, rint(rng, 0, theirs))}失点`;
+    } else {
+      const ab = rint(rng, 3, 5);
+      let h = 0; for (let i = 0; i < ab; i++) if (rng() < 0.12 + t / 300) h++;
+      const hr = h > 0 && rng() < t / 400 ? 1 : 0;
+      g.note = `${ab}打数${h}安打${hr ? " 1本塁打" : ""}${h ? ` ${rint(rng, 0, h + hr)}打点` : ""}`;
+    }
+  }
+  return g;
+}
+
+export function summer(L, rng, forceKoshien = false) {
   const team = TEAMS[L.teamKey];
   const playing = L.status === "reg" || L.status === "star";
   let p = team.koshien;
   if (L.teamKey === "hsPublic") p *= L.status === "star" ? 4 : L.status === "reg" ? 1.6 : 1;
   else p *= L.status === "star" ? 1.4 : 1;
   const inBench = L.status !== "out";
-  if (rng() < p) {
-    let wins = 0; const wp = team.winP + (L.status === "star" ? 0.06 : 0);
-    while (wins < 6 && rng() < wp) wins++;
+  // 地方大会を7つ勝てば甲子園。1試合の勝率は、甲子園に行ける確率 p から逆算
+  const w = forceKoshien ? 1 : Math.pow(Math.min(p, 0.95), 1 / LOCAL_ROUNDS.length);
+  const games = [], used = new Set();
+  let koshien = false, wins = 0, lostAt = null;
+  for (let i = 0; i < LOCAL_ROUNDS.length; i++) {
+    const win = rng() < w;
+    games.push(makeGame(L, rng, "local", LOCAL_ROUNDS[i], win, playing, used));
+    if (!win) { lostAt = LOCAL_ROUNDS[i]; break; }
+    if (i === LOCAL_ROUNDS.length - 1) koshien = true;
+  }
+  if (koshien) {
+    const wp = team.winP + (L.status === "star" ? 0.06 : 0);
+    for (let i = 0; i < KOSHIEN_ROUNDS.length; i++) {
+      const win = rng() < wp;
+      games.push(makeGame(L, rng, "koshien", KOSHIEN_ROUNDS[i], win, playing, used));
+      if (!win) break;
+      wins++;
+    }
     if (inBench) {
       L.koshien.apps++; L.koshien.best = Math.max(L.koshien.best, wins);
       if (playing) L.koshien.asReg = true;
     }
-    return { type: "summer", koshien: true, wins, round: KOSHIEN_ROUND[wins], inBench, playing };
   }
-  const lost = rint(rng, 1, 5);
-  return { type: "summer", koshien: false, round: lost >= 5 ? "地方大会 決勝で敗退" : `地方大会 ${lost}回戦で敗退`, inBench, playing };
+  const round = koshien ? KOSHIEN_ROUND[wins] : `地方大会 ${lostAt}で敗退`;
+  return { type: "summer", koshien, wins, round, games, inBench, playing, school: L.school, grade: L.teamYear + 1 };
 }
 
 function endProYear(L, rng) {

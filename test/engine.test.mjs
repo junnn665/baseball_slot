@@ -54,3 +54,21 @@ test("設定6はプロ志望届を出せば必ず指名される", () => {
     assert.equal(L.teamKey, "pro");
   }
 });
+
+test("大会のスコアボードは合計と勝敗が合う", () => {
+  const rng = E.makeRng(11);
+  for (let i = 0; i < 300; i++) {
+    const L = E.newLife({}, rng);
+    Object.assign(L, { teamKey: "hsElite", teamYear: 2, status: "star", school: "テスト高" });
+    const ev = E.summer(L, rng, i % 2 === 0);
+    for (const g of ev.games) {
+      const sum = a => a.reduce((x, y) => x + y, 0);
+      assert.equal(sum(g.lineMine), g.mine);
+      assert.equal(sum(g.lineTheirs), g.theirs);
+      assert.equal(g.win, g.mine > g.theirs);
+      if (g.win && !g.sayonara) assert.ok(sum(g.lineMine.slice(0, 8)) > sum(g.lineTheirs));
+    }
+    const opps = ev.games.map(g => g.opp);
+    assert.equal(new Set(opps).size, opps.length);
+  }
+});
