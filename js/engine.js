@@ -91,7 +91,7 @@ export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.
 
 /* ---------- 人生をつくる ---------- */
 // 設定6モード: 大きい出目が出やすく、ZONE も続きやすい
-export const BOOST = { shift: 0.4, zoneCont: 0.5 };
+export const BOOST = { shift: 0.4, zoneCont: 0.5, finalRank: 12 };
 
 export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false } = {}, rng = Math.random) {
   const talent = TALENTS.find(t => t.key === tk) || TALENTS[pickW(rng, TALENTS.map(t => t.w))];
@@ -145,11 +145,24 @@ export function spin(L, rng = Math.random, force = null) {
   const s = growthShift(L);
   const w = weights(s);
   const tiers = L.vals.map((_, i) => (force && force.tiers ? force.tiers[i] : pickW(rng, w)));
-  const injury = force ? !!force.injury : rng() < 0.03;
+  const target = !(force && force.tiers) && L.target ? L.target[L.year + 1] : null;
+  const injury = force ? !!force.injury : !target && rng() < 0.03;
   const awaken = force ? !!force.awaken : (!L.awakened && rng() < 0.004);
   const raw = tiers.map(t => rint(rng, TIERS[t].min, TIERS[t].max));
   // 上手くなるほど伸びにくい
   let gains = raw.map((g, i) => Math.round(g * damp(L.vals[i])));
+  // 設定6: プロ級に育つ道筋より下なら、低い出目から順に底上げする
+  if (target != null) {
+    const mean = () => L.vals.reduce((a, v, i) => a + clamp(v + gains[i], 1, 99), 0) / L.vals.length;
+    let guard = 0;
+    while (mean() < target && guard++ < 30) {
+      let lo = -1;
+      tiers.forEach((t, i) => { if (t < 5 && L.vals[i] + gains[i] < 99 && (lo < 0 || t < tiers[lo])) lo = i; });
+      if (lo < 0) break;
+      tiers[lo]++;
+      gains[lo] = Math.max(gains[lo], Math.round(TIERS[tiers[lo]].max * damp(L.vals[lo])));
+    }
+  }
   if (injury) gains = gains.map(g => Math.floor(g / 3));
   if (awaken) gains = gains.map(g => g + 10);
   // 30歳を過ぎると衰えが来る
@@ -171,6 +184,20 @@ export function spin(L, rng = Math.random, force = null) {
   L.lamps[L.year] = Math.max(...tiers);
   L.year++;
   return { tiers, gains, decline, before, injury, awaken, zoneIn, zoneCont, inZone: wasZone, zoneLeft: L.zone, after: L.vals.slice() };
+}
+
+/* ---------- 設定6の育成目標 ---------- */
+// 高3の夏(12回目)に同学年の上位 BOOST.finalRank 位以内=プロ級。小1から少しずつ目標を上げていく
+export function setBoostTargets(L, cohort) {
+  if (!L.boost) { L.target = null; return; }
+  const t = [0];
+  for (let y = 1; y <= 12; y++) {
+    const r = Math.exp(Math.log(3000) + (Math.log(BOOST.finalRank) - Math.log(3000)) * (y - 1) / 11);
+    const arr = cohort.totals[y];
+    const idx = clamp(Math.floor(arr.length * (1 - r / COHORT)), 0, arr.length - 1);
+    t.push(arr[idx] + (y === 12 ? 1 : 0));
+  }
+  L.target = t;
 }
 
 /* ---------- 順位 ---------- */
@@ -515,6 +542,7 @@ export function buildCohort(n = 4000, seed = 12345) {
 export function autoPlay(cohort, rng, opts = {}) {
   const role = opts.role || (rng() < 0.3 ? "pitcher" : "batter");
   const L = newLife({ role, pos: "遊撃手", boost: opts.boost }, rng);
+  setBoostTargets(L, cohort);
   let guard = 0;
   while (!L.done && guard++ < 80) {
     spin(L, rng);

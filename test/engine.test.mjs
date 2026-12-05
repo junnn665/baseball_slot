@@ -72,3 +72,15 @@ test("大会のスコアボードは合計と勝敗が合う", () => {
     assert.equal(new Set(opps).size, opps.length);
   }
 });
+
+test("設定6は素質に関係なく、高3夏にプロ級(上位十数位)の能力になる", () => {
+  const full = E.buildCohort(); // ゲームと同じ同学年
+  const rng = E.makeRng(21);
+  for (let i = 0; i < 300; i++) {
+    const L = E.newLife({ boost: true, talent: "D", role: i % 2 ? "pitcher" : "batter" }, rng);
+    E.setBoostTargets(L, full);
+    for (let y = 0; y < 12; y++) E.spin(L, rng);
+    const r = E.rank(full, L);
+    assert.ok(r <= 20, `rank ${r}`);
+  }
+});

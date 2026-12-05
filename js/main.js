@@ -105,6 +105,7 @@ async function start() {
   // 確認用: ?talent=S で素質を固定できる
   const talent = new URLSearchParams(location.search).get("talent");
   L = E.newLife({ name, role, pos, talent, boost: U.boost });
+  E.setBoostTargets(L, cohort);
   $("scrSlot").classList.toggle("boost", U.boost);
   U.blob = null;
   $("log").innerHTML = "";
@@ -500,11 +501,11 @@ async function cupScreen(ev) {
   $("cupKicker").textContent = `高校${ev.grade}年・夏`;
   $("cupTitle").textContent = "地方大会";
   $("cupSchool").innerHTML = `<b>${esc(ev.school || "")}</b>　${esc(L.name)}（${who}）`;
-  $("cupLog").innerHTML = "";
   $("cupBanner").className = "cup-banner"; $("cupBanner").textContent = "";
   $("cupNote").textContent = "";
+  $("ladder").innerHTML = "";
+  addLadder("local", "地方大会", E.LOCAL_ROUNDS);
   clearBoard();
-  paintRounds("local", ev.games, -1);
   show("scrCup");
   await sleep(500);
 
@@ -515,20 +516,30 @@ async function cupScreen(ev) {
       Sound.fanfare(); fx.burst(["#fff", "#ffb21e", "#2fd27a"], 140); flash("gold");
       $("cupBanner").className = "cup-banner big"; $("cupBanner").textContent = "甲子園出場決定";
       $("cupNote").textContent = "夢の舞台へ";
-      await waitCup(i, true, 1800);
+      await waitCup(1800, "甲子園へ");
       scr.classList.add("koshien");
       $("cupTitle").textContent = "甲子園";
-      $("cupLog").innerHTML = "";
+      const loc = $("ladder").querySelector(":scope > section.local");
+      loc.classList.add("folded");
+      loc.querySelector("h3 span").textContent = "7戦全勝・優勝";
+      addLadder("koshien", "甲子園", E.KOSHIEN_ROUNDS);
+      clearBoard();
     }
-    paintRounds(g.stage, ev.games, i);
+    const row = ladderRow(g.stage, g.round);
+    row.className = "now";
+    row.querySelector(".op").textContent = `vs ${g.opp}`;
     const isFinal = g.round === "決勝";
     $("cupBanner").className = "cup-banner" + (isFinal ? " hot" : "");
     $("cupBanner").textContent = isFinal ? (g.stage === "local" ? "あと1勝で甲子園！" : "あと1勝で全国制覇！") : "";
     $("cupNote").textContent = "";
-    if (isFinal) { Sound.reach(); await sleep(900); }
+    if (isFinal) Sound.reach();
+    await sleep(isFinal ? 900 : 400);
     await playGame(g);
 
-    // 結果
+    // 結果を表に書きこむ
+    row.className = (g.win ? "w" : "l") + " new";
+    row.querySelector(".sc").textContent = `${g.mine}-${g.theirs}`;
+    row.querySelector(".wl").textContent = g.win ? "勝" : "負";
     const last = i === ev.games.length - 1;
     if (g.win) {
       const champ = g.stage === "koshien" && isFinal;
@@ -537,34 +548,42 @@ async function cupScreen(ev) {
       else Sound.up();
       $("cupBanner").className = "cup-banner " + (champ ? "big" : "win");
       $("cupBanner").textContent = champ ? "全国制覇" : g.sayonara ? "サヨナラ勝ち" : "勝利";
+      if (g.stage === "local" && isFinal) $("ladder").querySelector(":scope > section.local h3 span").textContent = "優勝！";
+      if (champ) $("ladder").querySelector(":scope > section.koshien h3 span").textContent = "優勝！";
     } else {
       Sound.bad();
       $("cupBanner").className = "cup-banner lose";
       $("cupBanner").textContent = g.stage === "koshien" ? "甲子園に散る" : "夏が終わった";
+      // ここから先の試合はなし
+      $("ladder").querySelectorAll(`:scope > section.${g.stage} li:not(.w):not(.l)`).forEach(li => { li.className = "skip"; li.querySelector(".sc").textContent = "—"; });
+      $("ladder").querySelector(`:scope > section.${g.stage} h3 span`).textContent = `${g.round}で敗退`;
     }
     $("cupNote").innerHTML = g.note ? `${esc(L.name)}：<b>${esc(g.note)}</b>` : (ev.inBench ? "出番はなかった" : "スタンドから声をからした");
-    addCupLog(g);
-    paintRounds(g.stage, ev.games, i, true);
-    await waitCup(i, false, last ? 1600 : 1100, last ? "スロットに戻る" : "次の試合へ");
+    await waitCup(last ? 1600 : 1100, last ? "スロットに戻る" : "次の試合へ");
   }
 }
+
+function addLadder(stage, title, rounds) {
+  const sec = document.createElement("section");
+  sec.className = stage;
+  sec.innerHTML = `<h3>${title}<span></span></h3><ol>${rounds.map(r => `<li data-r="${r}"><span>${r}</span><span class="op"></span><span class="sc"></span><span class="wl"></span></li>`).join("")}</ol>`;
+  $("ladder").appendChild(sec);
+}
+const ladderRow = (stage, round) => $("ladder").querySelector(`:scope > section.${stage} li[data-r="${round}"]`);
 
 function clearBoard() {
   for (const id of ["sbThem", "sbUs"]) [...$(id).children].forEach((td, j) => { if (j > 0) { td.textContent = ""; td.className = j === 10 ? "r" : ""; } });
   $("sbInning").textContent = "";
+  $("sbRound").textContent = "";
 }
-function paintRounds(stage, games, cur, done = false) {
-  const rounds = stage === "local" ? E.LOCAL_ROUNDS : E.KOSHIEN_ROUNDS;
-  const mine = games.filter(g => g.stage === stage);
-  $("cupRounds").innerHTML = rounds.map((r, k) => {
-    const g = mine[k];
-    const idx = g ? games.indexOf(g) : -1;
-    let cls = "";
-    if (g && (idx < cur || (idx === cur && done))) cls = g.win ? "rw" : "rl";
-    else if (idx === cur) cls = "now";
-    return `<div class="rd ${cls}">${r.replace("準々決勝", "準々").replace("準決勝", "準決")}</div>`;
-  }).join("");
+function waitCup(autoMs, label = "次へ") {
+  const btn = $("btnCupNext");
+  btn.querySelector("span").textContent = label;
+  if (U.auto) { btn.hidden = true; return sleep(autoMs); }
+  btn.hidden = false;
+  return new Promise(r => { btn.onclick = () => { btn.onclick = null; btn.hidden = true; r(); }; });
 }
+
 async function playGame(g) {
   clearBoard();
   const them = $("sbThem").children, us = $("sbUs").children;
@@ -589,19 +608,6 @@ async function playGame(g) {
   }
   $("sbInning").textContent = "試合終了";
   await sleep(U.fast ? 80 : 300);
-}
-function addCupLog(g) {
-  const li = document.createElement("li");
-  li.className = (g.win ? "w" : "l") + (g.stage === "koshien" ? " ks" : "");
-  li.innerHTML = `<span>${g.round}</span><span>vs ${esc(g.opp)}</span><span class="sc">${g.mine}-${g.theirs}</span><span class="wl">${g.win ? "○" : "●"}</span>`;
-  $("cupLog").prepend(li);
-}
-function waitCup(i, banner, autoMs, label = "次へ") {
-  const btn = $("btnCupNext");
-  btn.querySelector("span").textContent = label;
-  if (U.auto) { btn.hidden = true; return sleep(autoMs); }
-  btn.hidden = false;
-  return new Promise(r => { btn.onclick = () => { btn.onclick = null; btn.hidden = true; r(); }; });
 }
 
 /* ---------- ドラフト ---------- */
@@ -709,7 +715,7 @@ function openOdds() {
       <tr><td style="color:#ff4fd8">虹</td><td>満塁弾か覚醒が確定</td></tr></table>
     <p class="note">満塁弾の年は、まれに予告なしで画面が止まる「フリーズ」が起きます。左から2本 HR 以上がそろうと「リーチ」です。</p>
     <h3>設定6モード</h3>
-    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。さらに、プロ志望届を出せば（大学・社会人・独立リーグのあとも）ドラフト指名が確定します。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
+    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。さらに、素質に関係なく高校3年の夏には同学年トップクラス（プロ級）の能力まで必ず育ち、プロ志望届を出せばドラフト指名が確定します。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
     <h3>隠れた素質（最後にわかる）</h3>
     <table>${tal}</table>
     <h3>成長の型</h3>

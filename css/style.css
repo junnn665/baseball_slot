@@ -381,3 +381,24 @@ body.boost .title-board { border-color: var(--led); box-shadow: inset 0 0 0 6px 
 .cup-log li.l .wl { color: var(--red); }
 .cup-log li.ks { background: #ffb21e14; }
 #btnCupNext { margin-top: auto; }
+
+/* 勝ち上がり表 */
+.ladder { display: flex; flex-direction: column; gap: 8px; }
+.ladder section { border-radius: 12px; background: #ffffff06; border: 1px solid #ffffff10; padding: 6px; }
+.ladder h3 { margin: 0 4px 4px; font-size: 12px; color: var(--led); display: flex; justify-content: space-between; }
+.ladder h3 span { color: var(--dim); font-weight: 700; }
+.ladder ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.ladder li { display: grid; grid-template-columns: 4.6em 1fr 3.4em 2.2em; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 7px; font-size: 12px; color: #ffffff40; min-height: 26px; }
+.ladder li .sc { font-family: var(--dot); text-align: right; }
+.ladder li .wl { text-align: center; font-weight: 900; border-radius: 5px; font-size: 11px; padding: 1px 0; }
+.ladder li.now { background: var(--led); color: #241400; font-weight: 900; animation: rowNow 1s ease infinite; }
+@keyframes rowNow { 50% { background: var(--led2); } }
+.ladder li.w { color: var(--chalk); background: #2fd27a14; }
+.ladder li.w .wl { background: #2fd27a; color: #052; }
+.ladder li.l { color: #ffd0d0; background: #ff4d4d18; }
+.ladder li.l .wl { background: var(--red); color: #fff; }
+.ladder li.skip { opacity: .35; }
+.ladder li.new { animation: rowIn .5s ease; }
+@keyframes rowIn { 0% { background: #fff; color: #000; } 100% { } }
+.ladder section.folded ol { display: none; }
+.ladder section.koshien { border-color: #ffb21e55; background: #ffb21e0c; }
