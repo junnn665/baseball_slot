@@ -73,10 +73,10 @@ export const statusText = (L, s = L.status) => (s === "star" ? starLabel(L) : ST
 
 export const PRO_STATUS = [
   { key: "farm",  name: "二軍",           min: 0 },
-  { key: "half",  name: "一軍と二軍を往復", min: 86 },
-  { key: "first", name: "一軍",           min: 89 },
-  { key: "main",  name: "一軍の主力",     min: 93 },
-  { key: "star",  name: "球界の顔",       min: 96 },
+  { key: "half",  name: "一軍と二軍を往復", min: 89 },
+  { key: "first", name: "一軍",           min: 92 },
+  { key: "main",  name: "一軍の主力",     min: 95 },
+  { key: "star",  name: "球界の顔",       min: 98 },
 ];
 
 export const KOSHIEN_ROUND = ["初戦敗退", "2回戦敗退", "3回戦敗退", "ベスト8", "ベスト4", "準優勝", "優勝"];
@@ -150,7 +150,8 @@ export function spin(L, rng = Math.random, force = null) {
   const awaken = force ? !!force.awaken : (!L.awakened && rng() < 0.004);
   const raw = tiers.map(t => rint(rng, TIERS[t].min, TIERS[t].max));
   // 上手くなるほど伸びにくい
-  let gains = raw.map((g, i) => Math.round(g * damp(L.vals[i])));
+  // ただしヒット以上なら最低でも +1 は伸びる
+  let gains = raw.map((g, i) => (g > 0 ? Math.max(1, Math.round(g * damp(L.vals[i]))) : 0));
   // 設定6: プロ級に育つ道筋より下なら、低い出目から順に底上げする
   if (target != null) {
     const mean = () => L.vals.reduce((a, v, i) => a + clamp(v + gains[i], 1, 99), 0) / L.vals.length;
