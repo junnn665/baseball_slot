@@ -108,3 +108,19 @@ test("成績の数字はありえる範囲", () => {
     }
   }
 });
+
+test("メジャー挑戦: 選べば海を渡り、マイナー続きなら日本に戻る", () => {
+  const rng = E.makeRng(31);
+  let went = 0, back = 0;
+  for (let i = 0; i < 600; i++) {
+    const L = E.autoPlay(cohort, rng, { boost: true });
+    if (L.mlb) {
+      went++;
+      assert.ok(L.path.some(p => p.team === "mlb"));
+      const i2 = L.path.findIndex(p => p.team === "mlb");
+      if (L.path[i2 + 1]) { assert.equal(L.path[i2 + 1].team, "pro"); back++; }
+    }
+    assert.ok(L.done);
+  }
+  assert.ok(went > 50, `went ${went}`);
+});

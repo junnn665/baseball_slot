@@ -366,10 +366,18 @@ function paintAll(pop = false) {
   paintRank();
   buildRail();
   L.vals.forEach((_, i) => paintPlate(i));
-  $("btnSpin").querySelector("span").textContent = L.teamKey === "pro" ? "シーズンへ" : "打席に立つ";
+  $("btnSpin").querySelector("span").textContent = isPro() ? "シーズンへ" : "打席に立つ";
 }
+const isPro = () => L.teamKey === "pro" || L.teamKey === "mlb";
 function paintStatus() {
   const b = $("statusBadge");
+  if (L.teamKey === "mlb") {
+    const last = L.seasons.filter(x => x.mlb).at(-1);
+    const key = last ? (L.mlbLast || "minor") : null;
+    b.textContent = key ? E.MLB_STATUS.find(s => s.key === key).name : "メジャー挑戦";
+    b.dataset.s = !key ? "bench" : key === "minor" ? "out" : key === "bench" ? "bench" : key === "reg" ? "reg" : "star";
+    return;
+  }
   if (L.teamKey === "pro") {
     const last = L.pro && L.pro.log.at(-1);
     b.textContent = last ? E.PRO_STATUS.find(s => s.key === last.status).name : "ルーキー";
@@ -382,6 +390,7 @@ function paintStatus() {
 function paintRank() {
   const el = $("totalRank");
   if (L.teamKey === "pro") { el.innerHTML = `プロ通算<b>${L.pro.years}<small>年</small></b>`; return; }
+  if (L.teamKey === "mlb") { el.innerHTML = `メジャー通算<b>${L.mlb.years}<small>年</small></b>`; return; }
   if (L.year === 0) { el.innerHTML = `同学年の球児<b>${fmt(E.COHORT)}<small>人</small></b>`; return; }
   const r = E.rank(cohort, L), prev = Number(el.dataset.rank || E.COHORT);
   el.innerHTML = `同学年 ${fmt(E.COHORT)}人中<b>${fmt(r)}<small>位</small></b>`;
@@ -391,15 +400,13 @@ function paintRank() {
 function buildRail() {
   const groups = [];
   let idx = 0;
+  const LABEL = { youth: "小学", jhClub: "中学", jhElite: "中学", hsPublic: "高校", hsElite: "高校", univ: "大学", corp: "社会人", indep: "独立", pro: "プロ", mlb: "MLB" };
   L.path.forEach((p, k) => {
     const T = E.TEAMS[p.team];
     const isLast = k === L.path.length - 1;
-    let n = T.years;
-    if (p.team === "pro" || p.team === "indep") n = isLast ? Math.min(T.years, Math.max(1, L.teamYear + 1)) : (L.path[k + 1].from - p.from);
-    if (!isLast && p.team !== "pro") n = L.path[k + 1].from - p.from;
-    if (p.team === "pro") n = Math.min(n, 12);
-    const label = p.team === "youth" ? "小学" : p.team.startsWith("jh") ? "中学" : p.team.startsWith("hs") ? "高校" : p.team === "univ" ? "大学" : p.team === "corp" ? "社会人" : p.team === "indep" ? "独立" : "プロ";
-    groups.push({ label, n, start: idx }); idx += n;
+    const open = ["pro", "mlb", "indep"].includes(p.team);
+    const n = !isLast ? L.path[k + 1].from - p.from : open ? L.age - p.from + (L.done ? 0 : 1) : T.years;
+    if (n > 0) { groups.push({ label: LABEL[p.team], n, start: idx }); idx += n; }
   });
   // まだ進んでいない段階も見せる
   const last = L.path.at(-1).team;
@@ -409,10 +416,8 @@ function buildRail() {
   paintRail();
 }
 function paintRail() {
-  const proStart = L.pro ? L.year - L.pro.years : 0;
   document.querySelectorAll(".rail .lamp").forEach(el => {
-    let y = Number(el.dataset.y);
-    if (L.pro && L.pro.years > 12 && y >= proStart) y += L.pro.years - 12;
+    const y = Number(el.dataset.y);
     const t = L.lamps[y];
     el.classList.toggle("now", y === L.year && !L.done);
     el.style.background = t != null ? E.TIERS[t].color : "";
@@ -438,6 +443,10 @@ async function showEvents(evs) {
     } else if (ev.type === "summer") {
       await cupScreen(ev);
       show("scrSlot");
+    } else if (ev.type === "enter" && ev.team === "mlb") {
+      Sound.fanfare(); fx.burst(["#fff", "#38a8ff", "#ff4d4d"], 160); flash("gold");
+      paintAll(); show("scrSlot");
+      await cutin("海を渡る", "メジャーリーグへ挑戦", "#38a8ff", false, 1800);
     } else if (ev.type === "enter") {
       ticker(`${E.TEAMS[ev.team].name}へ`, "hot");
       $("scrSlot").classList.toggle("zone", L.zone > 0);
@@ -448,6 +457,16 @@ async function showEvents(evs) {
     } else if (ev.type === "season") {
       addLogStats(ev.line);
       if (ev.stats.games) { ticker(`今季：${ev.line}`, "hot"); await sleep(U.fast ? 250 : 1100); }
+    } else if (ev.type === "mlb") {
+      L.mlbLast = ev.status;
+      addLogStats(ev.line);
+      if (ev.title) { Sound.grand(); fx.burst(RAINBOW, 160); flash("rainbow"); await cutin(ev.titleLabel || "タイトル獲得", `メジャー${L.mlb.years}年目・タイトル獲得`, "", true, 2000); }
+      ticker(`${ev.label}：${ev.line}`, ev.status === "minor" ? "" : "hot");
+      paintStatus(); retrigger($("statusBadge"), "pop");
+      await sleep(U.fast ? 300 : 900);
+    } else if (ev.type === "back") {
+      Sound.down(); ticker("日本球界に復帰することになった", "bad"); await sleep(U.fast ? 300 : 1200);
+      buildReels(); paintAll();
     } else if (ev.type === "pro") {
       addLogStats(ev.line);
       if (ev.title) { Sound.grand(); fx.burst(RAINBOW, 120); await cutin(ev.titleLabel || "タイトル獲得", `プロ${L.pro.years}年目・タイトル獲得`, "", true, 1800); }
@@ -473,7 +492,14 @@ function choice(pend) {
   const top = r ? (r / E.COHORT * 100) : 100;
   const topTxt = top < 1 ? top.toFixed(2) : top < 10 ? top.toFixed(1) : Math.round(top);
   let kicker = "", title = "", lead = "", items = [];
-  if (pend.kind === "fork" && pend.stage === "jh") {
+  if (pend.kind === "mlb") {
+    kicker = `プロ${pend.years}年目のオフ・${pend.via}`; title = "メジャー挑戦の<br>チャンスが来た";
+    lead = `日本では、もう主力。<br>「海の向こうで、自分の力を試してみないか」`;
+    items = [
+      { key: "mlb", label: "メジャーに挑戦する", note: "マイナー暮らしが続けば、日本に帰ってくる", tags: ["相手のレベル：世界最高", "試合数：160試合ほど"], hot: true },
+      { key: "stay", label: "日本に残る", note: pend.via === "ポスティング" ? "海外FAの年に、もう一度チャンスがある" : "このまま日本で現役を続ける", tags: [], hot: false },
+    ];
+  } else if (pend.kind === "fork" && pend.stage === "jh") {
     kicker = "小学6年・卒業"; title = "強豪の硬式クラブから<br>声がかかった";
     lead = `いまの実力は同学年の上位 <b>${topTxt}%</b>。<br>「うちで、硬い球に慣れておかないか」`;
     items = pend.options.map(k => ({ key: k, label: E.TEAMS[k].name, note: k === "jhElite" ? "遠いグラウンドに毎週末通う" : "友だちと一緒に、学校の部活で", tags: teamTags(k), hot: k === "jhElite" }));
@@ -629,16 +655,22 @@ function showResult() {
   const pathItems = L.path.map((p, i) => {
     const to = i < L.path.length - 1 ? L.path[i + 1].from : L.age;
     const yrs = to - p.from;
-    return `<li><span>${p.from}歳〜</span>${esc(E.TEAMS[p.team].name)}${p.team === "pro" ? `（${yrs}年）` : ""}</li>`;
+    return `<li><span>${p.from}歳〜</span>${esc(E.TEAMS[p.team].name)}${["pro", "mlb"].includes(p.team) ? `（${yrs}年）` : ""}</li>`;
   });
   const extras = [];
   if (L.koshien.apps) extras.push(`甲子園 ${L.koshien.apps}回出場・最高 ${E.KOSHIEN_ROUND[L.koshien.best]}`);
   if (P) extras.push(`プロ ${P.years}年・一軍 ${P.first}年${P.titles ? `・タイトル ${P.titles}回` : ""}`);
   if (L.zoneCount) extras.push(`ZONE ${L.zoneCount}回`);
   if (L.grands) extras.push(`満塁弾 ${L.grands}本`);
-  if (P && P.titleList) extras.push(...Object.entries(P.titleList.reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {})).map(([t, n]) => `${t}${n > 1 ? ` ×${n}` : ""}`));
+  if (L.mlb) extras.push(`メジャー ${L.mlb.years}年・出場 ${L.mlb.major}年`);
+  const countTitles = (list, pre = "") => Object.entries(list.reduce((m, t) => (m[t] = (m[t] || 0) + 1, m), {})).map(([t, n]) => `${pre}${t}${n > 1 ? ` ×${n}` : ""}`);
+  if (L.mlb && L.mlb.titleList.length) extras.push(...countTitles(L.mlb.titleList, "MLB "));
+  if (P && P.titleList) extras.push(...countTitles(P.titleList));
   // 通算成績
   const statRows = [];
+  const mlbC = L.mlb ? E.careerStats(L, x => x.mlb && !x.stats.farm) : null;
+  if (mlbC && mlbC.seasons) statRows.push(["MLB通算（メジャー）", E.careerLine(mlbC)]);
+  else if (L.mlb) statRows.push(["MLB通算", "メジャー出場なし"]);
   const proC = P ? E.careerStats(L, x => x.pro && !x.stats.farm) : null;
   if (proC && proC.seasons) statRows.push(["プロ通算（一軍）", E.careerLine(proC)]);
   else if (P) statRows.push(["プロ通算", "一軍出場なし"]);
@@ -672,7 +704,7 @@ function showResult() {
 // いちばん良かった年(プロ優先)
 function bestSeason(L) {
   const ss = L.seasons.filter(x => x.stats && x.stats.games && !x.stats.farm);
-  const pool = ss.some(x => x.pro) ? ss.filter(x => x.pro) : ss;
+  const pool = ss.some(x => x.pro || x.mlb) ? ss.filter(x => x.pro || x.mlb) : ss;
   const score = x => (x.stats.bat ? x.stats.bat.avg * 3 + x.stats.bat.hr / 15 : 0) + (x.stats.pit ? 4 - x.stats.pit.era + x.stats.pit.w / 5 : 0);
   return pool.sort((a, b) => score(b) - score(a))[0] || null;
 }
@@ -739,6 +771,7 @@ function openOdds() {
       ${row("　大学・社会人・独立から", "proAdult")}
       ${row("プロで一軍に定着", "first")}
       ${row("プロでタイトル", "title")}
+      ${row("メジャーに挑戦", "mlb")}
       ${row("満塁弾が1回以上", "grand")}
       ${row("ZONEに入る", "zone")}
       ${row("覚醒する", "awaken")}

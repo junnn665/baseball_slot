@@ -68,6 +68,7 @@ export const TEAMS = {
   corp:     { name: "社会人野球チーム",     stage: "adult", shift: 0.10, years: 3, roles: [5, 2, 0.5] },
   indep:    { name: "独立リーグ",           stage: "adult", shift: 0.05, years: 4, roles: [10, 4, 1] },
   pro:      { name: "プロ球団",             stage: "pro", shift: 0, years: 99, roles: null },
+  mlb:      { name: "メジャーリーグ",       stage: "mlb", shift: 0, years: 99, roles: null },
 };
 
 export const STATUS_LABEL = { rookie: "見習い", out: "ベンチ外", bench: "ベンチ入り", reg: "レギュラー", star: "" };
@@ -82,6 +83,16 @@ export const PRO_STATUS = [
   { key: "main",  name: "一軍の主力",     min: 95 },
   { key: "star",  name: "球界の顔",       min: 98 },
 ];
+
+// メジャーでの立場
+export const MLB_STATUS = [
+  { key: "minor", name: "マイナー",       min: 0 },
+  { key: "bench", name: "メジャーの控え", min: 93 },
+  { key: "reg",   name: "メジャーのレギュラー", min: 95 },
+  { key: "main",  name: "メジャーの主力", min: 97 },
+  { key: "star",  name: "メジャーのスター", min: 99 },
+];
+export const MLB = { postingYear: 6, faYear: 9, minorLimit: 2 };
 
 export const KOSHIEN_ROUND = ["初戦敗退", "2回戦敗退", "3回戦敗退", "ベスト8", "ベスト4", "準優勝", "優勝"];
 
@@ -124,6 +135,7 @@ export function yearLabel(L) {
   if (t.startsWith("hs")) return `高校${n}年`;
   if (t === "univ") return `大学${n}年`;
   if (t === "pro") return `プロ${n}年目`;
+  if (t === "mlb") return `メジャー${n}年目`;
   return `${TEAMS[t].name.replace("チーム", "")} ${n}年目`;
 }
 export const teamName = L => TEAMS[L.teamKey].name;
@@ -136,10 +148,10 @@ export function growthShift(L) {
   const team = TEAMS[L.teamKey];
   const talent = TALENTS.find(t => t.key === L.talent);
   const growth = GROWTH.find(g => g.key === L.growth);
-  let s = talent.shift + growth.stage[team.stage] + team.shift;
+  let s = talent.shift + growth.stage[team.stage === "mlb" ? "pro" : team.stage] + team.shift;
   if (L.status === "reg" || L.status === "star") s += 0.06;
   if (L.status === "out") s -= 0.06;
-  if (L.teamKey === "pro") s += L.age >= 29 ? -0.3 : 0;
+  if (L.teamKey === "pro" || L.teamKey === "mlb") s += L.age >= 29 ? -0.3 : 0;
   if (L.zone > 0) s += 0.4;
   if (L.boost) s += BOOST.shift;
   return s;
@@ -261,7 +273,9 @@ function setTeam(L, key) {
   L.path.push({ team: key, from: L.age });
   L.status = "out";
   if (key.startsWith("hs")) L.school = schoolName(Math.random, key === "hsElite");
-  if (key === "pro") { L.pro = { years: 0, first: 0, best: "farm", titles: 0, farmRun: 0, log: [] }; L.status = "bench"; }
+  if (key === "pro" && L.pro) { L.teamYear = L.pro.years; L.pro.farmRun = 0; L.pro.back = true; } // メジャーから復帰
+  else if (key === "pro") { L.pro = { years: 0, first: 0, best: "farm", titles: 0, farmRun: 0, log: [] }; L.status = "bench"; }
+  if (key === "mlb") { L.mlb = L.mlb || { years: 0, major: 0, best: "minor", titles: 0, titleList: [], minorRun: 0, from: L.age }; }
 }
 
 export const PATH_OPTIONS = {
@@ -289,6 +303,7 @@ export function endYear(L, cohort, rng = Math.random) {
   L.ranks[L.year - 1] = r;
 
   if (L.teamKey === "pro") return endProYear(L, rng);
+  if (L.teamKey === "mlb") return endMlbYear(L, rng);
 
   const prev = L.status;
   L.status = statusFor(L, r);
@@ -347,7 +362,7 @@ export function endYear(L, cohort, rng = Math.random) {
 
 /* ---------- 1年の成績(打率・防御率など) ---------- */
 // 同じ段階の選手と比べた実力 x (おおむね -1〜1.3)
-const STAGE_BASE = { es: [15, 25], jh: [28, 30], hs: [40, 30], adult: [55, 25], pro: [88, 8] };
+const STAGE_BASE = { es: [15, 25], jh: [28, 30], hs: [40, 30], adult: [55, 25], pro: [88, 8], mlb: [95, 5] };
 function relSkill(L, keys) {
   const st = TEAMS[L.teamKey].stage, [b, sc] = STAGE_BASE[st];
   const ab = ABIL[L.role].map(a => a[0]);
@@ -361,6 +376,7 @@ const rnd3 = x => Math.round(x * 1000) / 1000;
 // 試合数: 立場で決まる。プロは一軍の試合数(二軍のときは二軍成績)
 function gamesFor(L, proKey) {
   if (L.teamKey === "pro") return { farm: 80, half: 50, first: 110, main: 135, star: 143 }[proKey];
+  if (L.teamKey === "mlb") return { minor: 90, bench: 70, reg: 140, main: 155, star: 160 }[proKey];
   return { rookie: 0, out: 0, bench: 8, reg: 30, star: 32 }[L.status] ?? 0;
 }
 
@@ -370,7 +386,7 @@ export function seasonStats(L, rng, proKey = null) {
   const G = gamesFor(L, proKey);
   if (!G) return { games: 0, farm: false };
   const two = L.role === "two";
-  const s = { games: G, farm: proKey === "farm" };
+  const s = { games: G, farm: proKey === "farm" || proKey === "minor", minor: proKey === "minor" };
   if (bats(L)) {
     const xc = relSkill(L, ["contact"]), xp = relSkill(L, ["power"]), xs = relSkill(L, ["speed"]);
     const pa = Math.round(G * (two ? 3.2 : 4.2) * (0.92 + rng() * 0.16));
@@ -384,7 +400,8 @@ export function seasonStats(L, rng, proKey = null) {
   }
   if (pitches(L)) {
     const x = relSkill(L, ["velo", "control", "breaking"]), xk = relSkill(L, ["velo", "kire", "breaking"]);
-    const starter = L.status === "star" || proKey === "main" || proKey === "star" || L.teamKey !== "pro";
+    const pro = L.teamKey === "pro" || L.teamKey === "mlb";
+  const starter = L.status === "star" || proKey === "main" || proKey === "star" || proKey === "reg" && L.teamKey === "mlb" || !pro;
     const pg = Math.max(1, Math.round(G * (two ? 0.13 : starter ? 0.18 : 0.35) * (0.85 + rng() * 0.3)));
     const ip = Math.max(1, Math.round(pg * (starter ? 6.3 + 0.8 * relSkill(L, ["stamina"]) : 1.1) * (0.9 + rng() * 0.2)));
     const era = clamp(3.6 - 1.25 * x + noise(rng, 0.45), 0.5, 9.9);
@@ -405,7 +422,7 @@ export function statLine(s) {
   const parts = [];
   if (s.bat) parts.push(`打率${fmtAvg(s.bat.avg)} ${s.bat.hr}本 ${s.bat.rbi}打点${s.bat.sb >= 10 ? ` ${s.bat.sb}盗塁` : ""}`);
   if (s.pit) parts.push(`${s.pit.w}勝${s.pit.l}敗 防御率${s.pit.era.toFixed(2)} ${s.pit.k}奪三振`);
-  return (s.farm ? "二軍 " : "") + parts.join(" / ");
+  return (s.farm ? (s.minor ? "マイナー " : "二軍 ") : "") + parts.join(" / ");
 }
 // 通算(プロは一軍の成績だけ)
 export function careerStats(L, filter) {
@@ -431,6 +448,7 @@ export function careerLine(c) {
 }
 function titleName(L, st, rng) {
   const opts = [];
+  if (L.teamKey === "mlb" && rng() < 0.3) return st && st.pit && !st.bat ? "最優秀投手賞" : "MVP";
   if (st && st.bat) { opts.push(["首位打者", st.bat.avg], ["本塁打王", st.bat.hr / 40], ["打点王", st.bat.rbi / 110]); if (st.bat.sb >= 25) opts.push(["盗塁王", st.bat.sb / 40]); }
   if (st && st.pit) { opts.push(["最優秀防御率", 2.5 / Math.max(0.5, st.pit.era)], ["最多勝", st.pit.w / 15], ["最多奪三振", st.pit.k / 180]); }
   if (!opts.length) return "タイトル";
@@ -555,6 +573,37 @@ function endProYear(L, rng) {
   if (P.farmRun >= 3 && P.years >= grace) finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ");
   else if (L.age >= 30 && t < 84) finish(L, "衰えを感じ、引退を決めた");
   else if (L.age >= 42) finish(L, "42歳まで現役を続け、引退した");
+  // 主力級なら、ポスティング(6年目)と海外FA(9年目)のオフにメジャー挑戦を選べる
+  else if (!L.mlb && !P.back && (st.key === "main" || st.key === "star") && (P.years === MLB.postingYear || (P.years >= MLB.faYear && !P.faOffered))) {
+    if (P.years >= MLB.faYear) P.faOffered = true;
+    L.pending = { kind: "mlb", options: ["mlb", "stay"], via: P.years >= MLB.faYear ? "海外FA" : "ポスティング", years: P.years };
+  }
+  return ev;
+}
+
+function endMlbYear(L, rng) {
+  const ev = [];
+  const t = total(L);
+  let st = MLB_STATUS[0]; for (const x of MLB_STATUS) if (t >= x.min) st = x;
+  const M = L.mlb;
+  const label = yearLabel(L);
+  const stats = seasonStats(L, rng, st.key);
+  L.seasons.push({ label, team: "mlb", age: L.age, stats, mlb: true });
+  M.years++;
+  L.teamYear++; L.age++;
+  const idx = k => MLB_STATUS.findIndex(x => x.key === k);
+  if (idx(st.key) > idx(M.best)) M.best = st.key;
+  if (idx(st.key) >= 1) M.major++;
+  let title = false;
+  if (st.key === "main" && rng() < 0.06) title = true;
+  if (st.key === "star" && rng() < 0.25) title = true;
+  let titleLabel = "";
+  if (title) { M.titles++; titleLabel = titleName(L, stats, rng); M.titleList.push(titleLabel); }
+  M.minorRun = st.key === "minor" ? M.minorRun + 1 : 0;
+  ev.push({ type: "mlb", status: st.key, label: st.name, title, titleLabel, line: statLine(stats) });
+  if (L.age >= 42) finish(L, "メジャーで42歳まで戦い、引退した");
+  else if (L.age >= 32 && t < 90) finish(L, "メジャーの舞台で、現役を退いた");
+  else if (M.minorRun >= MLB.minorLimit) { ev.push({ type: "back" }); setTeam(L, "pro"); }
   return ev;
 }
 const STATUS_IDX = k => PRO_STATUS.findIndex(s => s.key === k);
@@ -573,6 +622,10 @@ export function choose(L, key, cohort, rng = Math.random) {
     ev.push(d);
     if (d.ok) setTeam(L, "pro");
     else L.pending = { kind: "path", stage: "hs", options: ["univ", "indep", "retire"], rank: pend && pend.rank };
+  } else if (key === "mlb") {
+    setTeam(L, "mlb"); ev.push({ type: "enter", team: "mlb" });
+  } else if (key === "stay") {
+    // 日本に残る
   } else if (key === "retire") {
     const where = pend && pend.stage === "univ" ? "大学で野球を終えた" : "高校で野球を終えた";
     finish(L, where);
@@ -586,7 +639,13 @@ export function summary(L, cohort) {
   const hsRank = L.ranks[11] || finalRank;
   const P = L.pro;
   let tier = 0, title;
-  if (P) {
+  const M = L.mlb;
+  if (M && (M.titles >= 2 || (M.best === "star" && M.major >= 5))) { tier = 4; title = "世界の頂点に立った"; }
+  else if (M && (M.titles >= 1 || M.best === "star")) { tier = 4; title = "メジャーのスター"; }
+  else if (M && (M.best === "main" || M.best === "reg")) { tier = 3; title = "海を渡ったレギュラー"; }
+  else if (M && M.major > 0) { tier = 3; title = "メジャーリーガー"; }
+  else if (M) { tier = 2; title = "メジャーへの挑戦者"; }
+  else if (P) {
     if (P.titles >= 3 || (P.best === "star" && P.first >= 10)) { tier = 4; title = "伝説の名選手"; }
     else if (P.titles >= 1 || P.best === "star") { tier = 3; title = "タイトルホルダー"; }
     else if (P.best === "main") { tier = 3; title = "一軍の主力"; }
@@ -660,6 +719,7 @@ export function autoPlay(cohort, rng, opts = {}) {
       const pend = L.pending, o = pend.options, r = pend.rank;
       let key;
       if (pend.kind === "fork") key = rng() < 0.6 ? o[0] : o[1];
+      else if (pend.kind === "mlb") key = rng() < 0.5 ? "mlb" : "stay";
       else if (o.includes("proSubmit")) key = r <= 500 || L.boost ? "proSubmit" : r <= 8000 ? "univ" : "retire";
       else if (pend.stage === "hs") key = r <= 8000 ? "univ" : "retire";
       else key = o.includes("corp") ? "corp" : "retire";
@@ -671,7 +731,7 @@ export function autoPlay(cohort, rng, opts = {}) {
 
 export function estimateOdds(cohort, n = 20000, seed = 777, opts = {}) {
   const rng = makeRng(seed);
-  const c = { n, koshien: 0, koshienWin: 0, pro: 0, proHS: 0, proAdult: 0, first: 0, title: 0, zone: 0, grand: 0, awaken: 0, ace: 0 };
+  const c = { n, mlb: 0, mlbMajor: 0, koshien: 0, koshienWin: 0, pro: 0, proHS: 0, proAdult: 0, first: 0, title: 0, zone: 0, grand: 0, awaken: 0, ace: 0 };
   for (let i = 0; i < n; i++) {
     const L = autoPlay(cohort, rng, opts);
     if (L.koshien.apps) c.koshien++;
@@ -680,6 +740,7 @@ export function estimateOdds(cohort, n = 20000, seed = 777, opts = {}) {
     if (L.pro && L.pro.first > 0) c.first++;
     if (L.pro && L.pro.titles > 0) c.title++;
     if (L.zoneCount > 0) c.zone++;
+    if (L.mlb) { c.mlb++; if (L.mlb.major) c.mlbMajor++; }
     if (L.grands > 0) c.grand++;
     if (L.awakened) c.awaken++;
     if (L.bestStatus === "star") c.ace++;

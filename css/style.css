@@ -403,3 +403,10 @@ body.boost .title-board { border-color: var(--led); box-shadow: inset 0 0 0 6px 
 .card-stats dd { margin: 0 0 6px; font-family: var(--dot); font-size: 14px; line-height: 1.5; }
 .card-stats dd:last-child { margin-bottom: 0; }
 .seg { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
+
+/* 長い年ラベル(メジャー10年目 など) */
+.hud-year { min-width: 0; }
+.hud-year b { white-space: nowrap; font-size: clamp(22px, 7.4vw, 30px); }
+.hud-status .b6, .badge { white-space: nowrap; }
+.log li { grid-template-columns: 6.8em 1fr auto; }
+.log li b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
