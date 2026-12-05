@@ -323,20 +323,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---------- 設定6 ---------- */
 .b6 { display: inline-block; font-style: normal; font-family: var(--dot); font-size: 12px; padding: 2px 8px; border-radius: 6px; background: linear-gradient(90deg, #ffd36b, #ffb21e); color: #241400; letter-spacing: .05em; vertical-align: middle; }
-.boost-toggle {
-  display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: 12px; align-items: center; text-align: left;
-  border: 2px solid var(--line); background: #0a2219; border-radius: 12px; padding: 10px 14px;
-}
-.boost-toggle .b6 { grid-row: 1 / span 2; opacity: .45; }
-.boost-toggle b { font-size: 15px; font-weight: 900; }
-.boost-toggle small { grid-column: 2; font-size: 11px; color: var(--dim); }
-.boost-toggle .sw { grid-row: 1 / span 2; grid-column: 3; width: 46px; height: 26px; border-radius: 999px; background: #ffffff20; position: relative; transition: background .2s; }
-.boost-toggle .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--chalk); transition: transform .2s; }
-.boost-toggle[aria-pressed="true"] { border-color: var(--led); box-shadow: 0 0 20px #ffb21e44; }
-.boost-toggle[aria-pressed="true"] .b6 { opacity: 1; animation: pulse .8s ease infinite; }
-.boost-toggle[aria-pressed="true"] small { color: var(--led2); }
-.boost-toggle[aria-pressed="true"] .sw { background: var(--led); }
-.boost-toggle[aria-pressed="true"] .sw::after { transform: translateX(20px); }
+.seg-mode button { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.seg-mode button small { font-size: 10px; font-weight: 700; opacity: .7; }
+.seg-mode button .b6 { font-size: 14px; padding: 1px 8px; }
+.seg-mode button[data-boost="1"].on { background: linear-gradient(180deg, #ffd36b, #ffb21e); color: #241400; box-shadow: 0 0 18px #ffb21e66; }
+.seg-mode button[data-boost="1"].on .b6 { background: #241400; color: var(--led); }
 .best6 { margin: -4px 0 0; font-size: 12px; color: var(--dim); text-align: right; min-height: 0; }
 .best6:empty { display: none; }
 .best6 b { color: var(--led); font-family: var(--dot); }

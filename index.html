@@ -42,9 +42,13 @@
         <span>守備位置</span>
         <select id="inPos"></select>
       </label>
-      <button type="button" id="btnBoost" class="boost-toggle" aria-pressed="false">
-        <span class="b6">設定6</span><b>設定6モード</b><small>ふつうの確率</small><i class="sw"></i>
-      </button>
+      <div class="field">
+        <span>モード</span>
+        <div class="seg seg-mode" id="segMode">
+          <button type="button" data-boost="0" class="on">通常<small>現実に近い確率</small></button>
+          <button type="button" data-boost="1"><em class="b6">設定6</em><small>高い出目が出やすい</small></button>
+        </div>
+      </div>
       <p id="bestRank6" class="best6"></p>
       <button class="btn-main" type="submit"><span>プレイボール</span><small id="lifeNo">1回目の人生</small></button>
     </form>

@@ -598,7 +598,7 @@ function openOdds() {
       <tr><td style="color:#ff4fd8">虹</td><td>満塁弾か覚醒が確定</td></tr></table>
     <p class="note">満塁弾の年は、まれに予告なしで画面が止まる「フリーズ」が起きます。左から2本 HR 以上がそろうと「リーチ」です。</p>
     <h3>設定6モード</h3>
-    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 40% に上がります。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
+    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
     <h3>隠れた素質（最後にわかる）</h3>
     <table>${tal}</table>
     <h3>成長の型</h3>
@@ -648,8 +648,9 @@ function bind() {
   $("btnMute").addEventListener("click", () => { Sound.setMuted(!Sound.muted); store.set("muted", Sound.muted); paintMute(); });
   Sound.setStyle(store.get("sound", "std")); paintStyle();
   U.boost = store.get("boost", false); paintBoost();
-  $("btnBoost").addEventListener("click", () => {
-    U.boost = !U.boost; store.set("boost", U.boost); paintBoost();
+  $("segMode").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    U.boost = b.dataset.boost === "1"; store.set("boost", U.boost); paintBoost();
     Sound.unlock(); if (U.boost) Sound.kyuin(1);
   });
   $("btnStyle").addEventListener("click", () => {
@@ -678,8 +679,7 @@ function bind() {
   });
 }
 function paintBoost() {
-  $("btnBoost").setAttribute("aria-pressed", String(U.boost));
-  $("btnBoost").querySelector("small").textContent = U.boost ? "高い出目が出やすい" : "ふつうの確率";
+  [...$("segMode").children].forEach(b => b.classList.toggle("on", (b.dataset.boost === "1") === U.boost));
   const b6 = store.get("best6", null);
   $("bestRank6").innerHTML = U.boost && b6 ? `設定6の最高 <b>${fmt(b6)}</b>位` : "";
   document.body.classList.toggle("boost", U.boost);

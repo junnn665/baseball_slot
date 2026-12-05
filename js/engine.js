@@ -91,7 +91,7 @@ export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.
 
 /* ---------- 人生をつくる ---------- */
 // 設定6モード: 大きい出目が出やすく、ZONE も続きやすい
-export const BOOST = { shift: 0.3, zoneCont: 0.4 };
+export const BOOST = { shift: 0.4, zoneCont: 0.5 };
 
 export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false } = {}, rng = Math.random) {
   const talent = TALENTS.find(t => t.key === tk) || TALENTS[pickW(rng, TALENTS.map(t => t.w))];
