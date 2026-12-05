@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>白球ライフ｜1年1回転の野球人生スロット</title>
+<meta name="description" content="1年に1回、運命の打席。小学1年から、同学年の高校球児 約4万2千人の中で何位になれるか。回して育てる野球人生スロット。">
+<meta property="og:title" content="白球ライフ｜1年1回転の野球人生スロット">
+<meta property="og:description" content="1年に1回、運命の打席。同学年 約4万2千人の中で、きみは何位になる？">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0c2a1e">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+1:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- タイトル -->
+  <section id="scrTitle" class="screen is-on">
+    <div class="title-board">
+      <p class="kicker">1年1回転の野球人生スロット</p>
+      <h1 class="logo"><span>白球</span><span>ライフ</span></h1>
+      <p class="lead">小学1年から、1年に1回だけ打席に立つ。<br>同学年の高校球児 <b>約42,000人</b> の中で、<br>きみは何位になれるか。</p>
+    </div>
+
+    <form id="setup" class="setup" autocomplete="off">
+      <label class="field">
+        <span>名前</span>
+        <input id="inName" maxlength="8" placeholder="未入力ならランダム">
+      </label>
+      <div class="field">
+        <span>どっちで生きる？</span>
+        <div class="seg" id="segRole">
+          <button type="button" data-role="batter" class="on">野手</button>
+          <button type="button" data-role="pitcher">投手</button>
+        </div>
+      </div>
+      <label class="field" id="posField">
+        <span>守備位置</span>
+        <select id="inPos"></select>
+      </label>
+      <button class="btn-main" type="submit"><span>プレイボール</span><small id="lifeNo">1回目の人生</small></button>
+    </form>
+
+    <div class="title-foot">
+      <button class="link" data-open="odds">確率のしくみ</button>
+      <span id="bestRank"></span>
+      <button class="link" id="btnMute" aria-pressed="false">音あり</button>
+    </div>
+  </section>
+
+  <!-- スロット -->
+  <section id="scrSlot" class="screen">
+    <header class="hud">
+      <div class="hud-year">
+        <b id="yearMain">小学1年</b>
+        <span id="yearTeam">地元の少年野球チーム</span>
+      </div>
+      <div class="hud-status"><span id="statusBadge" class="badge">見習い</span></div>
+    </header>
+    <div id="rail" class="rail"></div>
+
+    <div class="board">
+      <div class="board-total">
+        <span class="lbl">総合</span>
+        <b id="totalNum">0</b>
+        <i id="totalDelta" class="delta"></i>
+      </div>
+      <div id="totalRank" class="board-rank"></div>
+      <div id="zoneTag" class="zone-tag">ZONE</div>
+    </div>
+
+    <div id="reels" class="reels"></div>
+
+    <div id="ticker" class="ticker"><span id="tickerText">タップして、1年目の打席へ</span></div>
+    <ul id="log" class="log"></ul>
+
+    <div class="controls">
+      <button id="btnAuto" class="btn-sub" aria-pressed="false">オート</button>
+      <button id="btnSpin" class="btn-spin"><span>打席に立つ</span></button>
+      <button id="btnFast" class="btn-sub" aria-pressed="false">早送り</button>
+    </div>
+
+    <div id="cutin" class="cutin"><b></b><small></small></div>
+  </section>
+
+  <!-- 分かれ道 -->
+  <section id="scrChoice" class="screen">
+    <div class="choice-head">
+      <p id="choiceKicker" class="kicker"></p>
+      <h2 id="choiceTitle"></h2>
+      <p id="choiceLead" class="lead"></p>
+    </div>
+    <div id="choiceList" class="choice-list"></div>
+  </section>
+
+  <!-- ドラフト -->
+  <section id="scrDraft" class="screen">
+    <div class="draft">
+      <p class="kicker">ドラフト会議</p>
+      <div id="draftCall" class="draft-call">…</div>
+      <p id="draftSub" class="lead"></p>
+      <button id="btnDraftNext" class="btn-main" hidden><span>次へ</span></button>
+    </div>
+  </section>
+
+  <!-- 結果 -->
+  <section id="scrResult" class="screen">
+    <div id="card" class="card"></div>
+    <div class="result-actions">
+      <button id="btnShareX" class="btn-sub wide">X でシェア</button>
+      <button id="btnSaveImg" class="btn-sub wide">画像を保存</button>
+      <button id="btnAgain" class="btn-main"><span>もう1回</span><small id="againNo"></small></button>
+      <button class="link" data-open="odds">確率のしくみ</button>
+    </div>
+  </section>
+
+  <!-- 確率のしくみ -->
+  <div id="odds" class="modal" hidden>
+    <div class="modal-body">
+      <h2>確率のしくみ</h2>
+      <div id="oddsBody"></div>
+      <button class="btn-sub wide" data-close>閉じる</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <canvas id="fx" class="fx"></canvas>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
