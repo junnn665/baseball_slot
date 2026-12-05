@@ -493,11 +493,16 @@ function choice(pend) {
   const topTxt = top < 1 ? top.toFixed(2) : top < 10 ? top.toFixed(1) : Math.round(top);
   let kicker = "", title = "", lead = "", items = [];
   if (pend.kind === "mlb") {
-    kicker = `プロ${pend.years}年目のオフ・${pend.via}`; title = "メジャー挑戦の<br>チャンスが来た";
-    lead = `プロ${pend.years}年、日本で結果を残してきた。<br>「海の向こうで、自分の力を試してみないか」`;
+    const stName = pend.status ? E.PRO_STATUS.find(x => x.key === pend.status).name : "";
+    const strong = ["main", "star"].includes(pend.status);
+    const again = L.mlb && L.mlb.tries > 0;
+    kicker = `プロ${pend.years}年目のオフ・${pend.via}`;
+    title = again ? "もう一度、<br>メジャーに挑むか" : "メジャーに<br>挑戦するか";
+    lead = `今季は「${stName}」。` + (strong ? "<br>海の向こうから、評価の声が届いている。" : "<br>厳しい道になるかもしれない。それでも行くか。");
     items = [
-      { key: "mlb", label: "メジャーに挑戦する", note: "マイナー暮らしが続けば、日本に帰ってくる", tags: ["相手のレベル：世界最高", "試合数：160試合ほど"], hot: true },
-      { key: "stay", label: "日本に残る", note: "来年のオフにも、またチャンスはある", tags: [], hot: false },
+      { key: "mlb", label: "メジャーに挑戦する", note: "マイナー暮らしが2年続けば、日本に帰ってくる", tags: ["相手のレベル：世界最高", strong ? "評価：高い" : "評価：まだ低い"], hot: true },
+      { key: "stay", label: "日本に残る", note: "来年のオフにも、また選べる", tags: [], hot: false },
+      { key: "never", label: "日本でやりきると決める", note: "これからはメジャー挑戦を聞かれない", tags: [], hot: false },
     ];
   } else if (pend.kind === "fork" && pend.stage === "jh") {
     kicker = "小学6年・卒業"; title = "強豪の硬式クラブから<br>声がかかった";

@@ -144,3 +144,47 @@ test("高校卒業後はいつでもメジャー直行を選べる。マイナ�
   }
   assert.ok(returned > 0);
 });
+
+test("メジャー → 独立リーグ → ドラフト → 日本のプロ → もう一度メジャー、のルートがある", () => {
+  const rng = E.makeRng(55);
+  let full = 0;
+  for (let i = 0; i < 400 && full < 3; i++) {
+    const L = E.newLife({ talent: "S" }, rng);
+    let g = 0;
+    while (!L.done && g++ < 80) {
+      if (L.pending) {
+        const o = L.pending.options;
+        const k = L.pending.kind === "fork" ? o[0] : o.includes("mlbDirect") && !L.mlb ? "mlbDirect" : o.includes("mlb") ? "mlb" : o[0];
+        E.choose(L, k, cohort, rng);
+        continue;
+      }
+      E.spin(L, rng); E.endYear(L, cohort, rng);
+    }
+    const route = L.path.map(p => p.team).join(">");
+    if (/mlb>indep>pro>mlb/.test(route)) {
+      full++;
+      // 2回目のメジャーは通算年数から数える
+      const mlbSeasons = L.seasons.filter(x => x.mlb).map(x => x.label);
+      assert.equal(new Set(mlbSeasons).size, mlbSeasons.length);
+    }
+  }
+  assert.ok(full > 0, "ルートが一度も通らなかった");
+});
+
+test("日本のプロからは毎オフ、メジャー挑戦を選べる", () => {
+  const rng = E.makeRng(56);
+  let offers = 0;
+  const L = E.newLife({ boost: true }, rng);
+  E.setBoostTargets(L, cohort);
+  let g = 0;
+  while (!L.done && g++ < 80) {
+    if (L.pending) {
+      if (L.pending.kind === "mlb") { offers++; E.choose(L, "stay", cohort, rng); continue; }
+      const o = L.pending.options; E.choose(L, o.includes("proSubmit") ? "proSubmit" : o[0], cohort, rng); continue;
+    }
+    E.spin(L, rng); E.endYear(L, cohort, rng);
+  }
+  // 38歳までの毎オフ(引退した年を除く)
+  const eligible = L.pro.log.filter(x => x.age + 1 <= 38).length;
+  assert.ok(offers >= eligible - 1, `offers ${offers} eligible ${eligible}`);
+});

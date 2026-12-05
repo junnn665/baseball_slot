@@ -275,7 +275,11 @@ function setTeam(L, key) {
   if (key.startsWith("hs")) L.school = schoolName(Math.random, key === "hsElite");
   if (key === "pro" && L.pro) { L.teamYear = L.pro.years; L.pro.farmRun = 0; L.pro.back = true; } // メジャーから復帰
   else if (key === "pro") { L.pro = { years: 0, first: 0, best: "farm", titles: 0, farmRun: 0, log: [] }; L.status = "bench"; }
-  if (key === "mlb") { L.mlb = L.mlb || { years: 0, major: 0, best: "minor", titles: 0, titleList: [], minorRun: 0, from: L.age }; }
+  if (key === "mlb") {
+    L.mlb = L.mlb || { years: 0, major: 0, best: "minor", titles: 0, titleList: [], minorRun: 0, from: L.age, tries: 0 };
+    L.mlb.minorRun = 0; L.mlb.tries = (L.mlb.tries || 0) + 1;
+    L.teamYear = L.mlb.years; // 2回目の挑戦は通算年数から数える
+  }
 }
 
 export const PATH_OPTIONS = {
@@ -575,11 +579,9 @@ function endProYear(L, rng) {
   if (P.farmRun >= 3 && P.years >= grace) finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ");
   else if (L.age >= 30 && t < 84) finish(L, "衰えを感じ、引退を決めた");
   else if (L.age >= 42) finish(L, "42歳まで現役を続け、引退した");
-  // 6年目以降は一軍ならポスティング、9年目以降は海外FA(一軍半でも可)で、毎オフにメジャー挑戦を選べる
-  else if (!L.mlb && !P.back && L.age <= 36 && (
-    (P.years >= MLB.postingYear && STATUS_IDX(st.key) >= STATUS_IDX("first")) ||
-    (P.years >= MLB.faYear && STATUS_IDX(st.key) >= STATUS_IDX("half")))) {
-    L.pending = { kind: "mlb", options: ["mlb", "stay"], via: P.years >= MLB.faYear ? "海外FA" : "ポスティング", years: P.years };
+  // 毎オフ、メジャー挑戦を選べる(一度戻ってきても、もう一度挑戦できる)
+  else if (!P.noMlb && L.age <= 38) {
+    L.pending = { kind: "mlb", options: ["mlb", "stay", "never"], via: P.years >= MLB.faYear ? "海外FA" : "ポスティング", years: P.years, status: st.key };
   }
   return ev;
 }
@@ -632,7 +634,9 @@ export function choose(L, key, cohort, rng = Math.random) {
   } else if (key === "mlb" || key === "mlbDirect") {
     setTeam(L, "mlb"); ev.push({ type: "enter", team: "mlb" });
   } else if (key === "stay") {
-    // 日本に残る
+    // 日本に残る(来年のオフにまた聞く)
+  } else if (key === "never") {
+    if (L.pro) L.pro.noMlb = true;
   } else if (key === "retire") {
     const where = pend && pend.stage === "univ" ? "大学で野球を終えた" : "高校で野球を終えた";
     finish(L, where);
@@ -726,7 +730,7 @@ export function autoPlay(cohort, rng, opts = {}) {
       const pend = L.pending, o = pend.options, r = pend.rank;
       let key;
       if (pend.kind === "fork") key = rng() < 0.6 ? o[0] : o[1];
-      else if (pend.kind === "mlb") key = rng() < 0.5 ? "mlb" : "stay";
+      else if (pend.kind === "mlb") key = pend.status && ["main", "star"].includes(pend.status) && rng() < 0.5 ? "mlb" : "stay";
       else if (o.includes("proSubmit")) key = r <= 500 || L.boost ? "proSubmit" : r <= 8000 ? "univ" : "retire";
       else if (pend.stage === "hs") key = r <= 8000 ? "univ" : "retire";
       else key = o.includes("corp") ? "corp" : "retire";
