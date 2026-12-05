@@ -27,7 +27,8 @@ test("能力は 1〜99 に収まり、人生は必ず終わる", () => {
 });
 
 test("プロ入りは数百人に1人ぐらい", () => {
-  const o = E.estimateOdds(cohort, 20000, 9);
+  // 順位の細かさがゲームと同じになるよう、ゲームと同じ大きさの同学年で測る
+  const o = E.estimateOdds(E.buildCohort(), 20000, 9);
   const rate = o.pro / o.n;
   assert.ok(rate > 1 / 1000 && rate < 1 / 100, `pro rate ${rate}`);
 });
