@@ -459,3 +459,7 @@ body.boost .title-board { border-color: var(--led); box-shadow: inset 0 0 0 6px 
 .hall-list p { margin: 2px 0 0; font-size: 11px; line-height: 1.5; }
 .title-foot { flex-wrap: wrap; gap: 6px; }
 .seg-mode button[data-daily="1"].on { background: #38a8ff; color: #001a2e; }
+/* 設定6の限界突破(100〜) */
+.grade.over { background: linear-gradient(90deg, #ffe14f, #ff4fd8, #8ff7ff, #ffe14f); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent !important; animation: slide 1.6s linear infinite; }
+.gauge.over { background: #ffe14f55; }
+.gauge.over i { background: linear-gradient(90deg, #ffe14f, #ff4fd8, #8ff7ff); }

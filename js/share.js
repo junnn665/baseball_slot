@@ -62,7 +62,7 @@ export async function renderCardPNG(L, S, lifeNo) {
     g.fillStyle = "#00000055"; rr(g, x, 660, bw, 170, 22); g.fill();
     g.textAlign = "center";
     g.fillStyle = "#8fb3a2"; g.font = `700 28px ${sans}`; g.fillText(label, x + bw / 2, 708);
-    g.fillStyle = col; g.font = `72px ${dot}`; g.fillText(letter, x + bw / 2, 790);
+    g.fillStyle = col; g.font = `${letter.length > 1 ? Math.min(72, Math.floor(bw / letter.length * 1.1)) : 72}px ${dot}`; g.fillText(letter, x + bw / 2, 790);
     g.fillStyle = "#f4f1e8"; g.font = `28px ${dot}`; g.fillText(String(v), x + bw / 2, 820);
     g.textAlign = "left";
   });

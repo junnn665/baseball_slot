@@ -194,7 +194,10 @@ function paintPlate(i, animate = false) {
   val.innerHTML = E.ABIL[L.role][i][0] === "velo" ? `${E.kmh(v)}<small>km</small>` : String(v);
   const changed = g.textContent && g.textContent !== letter;
   g.textContent = letter; g.style.color = col;
-  const bar = el.querySelector(".gauge i"); bar.style.width = v + "%"; bar.style.background = col;
+  // 限界突破(100〜)は、ゲージを 99→上限 の目盛りに切りかえて虹色にする
+  const over = v > 99, cap = E.capOf(L);
+  g.classList.toggle("over", over); el.querySelector(".gauge").classList.toggle("over", over);
+  const bar = el.querySelector(".gauge i"); bar.style.width = (over ? ((v - 99) / (cap - 99)) * 100 : v) + "%"; bar.style.background = over ? "" : col;
   if (animate) { retrigger(val, "bump"); if (changed) retrigger(g, "pop"); }
 }
 
@@ -875,7 +878,7 @@ function openOdds() {
       <tr><td style="color:#ff4fd8">虹</td><td>満塁弾か覚醒が確定</td></tr></table>
     <p class="note">満塁弾の年は、まれに予告なしで画面が止まる「フリーズ」が起きます。左から2本 HR 以上がそろうと「リーチ」です。</p>
     <h3>設定6モード</h3>
-    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。さらに、素質に関係なく高校3年の夏には同学年トップクラス（プロ級）の能力まで必ず育ち、プロ志望届を出せばドラフト指名が確定します。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
+    <p>タイトル画面で「設定6」を選ぶと、すべての年で大きい出目が出やすくなり、ZONE RUSH の継続率も 25% → 50% に上がります。さらに、素質に関係なく高校3年の夏には同学年トップクラス（プロ級）の能力まで必ず育ち、プロ志望届を出せばドラフト指名が確定します。能力は 99 で止まらずに「限界突破」して、最大 ${E.BOOST.cap} まで伸びます（100 から SS、125 から SSS。球速は最速 175km）。99 を超えると伸び方はゆるやかになりますが、超えたぶんは成績にもそのまま効きます。順位はふつうの同学年と比べるので、上位をねらいやすくなります。設定6の最高順位は、通常とは別に記録します。</p>
     <h3>ライバル</h3>
     <p>同い年のライバルが1人います。素質は A か S で、ふつうの球児よりよく伸びる天才肌です（プロ入りはおよそ2人に1人）。高校の夏の地方大会では 45% の年でライバル校と当たります。引退したら、タイトル・一軍やメジャーの年数・高3夏の順位で人生を比べ、勝ち負けが決まります。</p>
     <h3>プロ・メジャーのできごと</h3>

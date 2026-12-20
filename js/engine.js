@@ -98,16 +98,21 @@ export const KOSHIEN_ROUND = ["初戦敗退", "2回戦敗退", "3回戦敗退", 
 
 /* ---------- 成績表示 ---------- */
 export function gradeOf(v) {
-  const g = [[90, "S", "#ff4fd8"], [80, "A", "#ff9a1f"], [70, "B", "#ffd23f"], [60, "C", "#2fd27a"], [50, "D", "#38a8ff"], [40, "E", "#9fb2c8"], [30, "F", "#7d8799"], [0, "G", "#5b6474"]];
+  const g = [[125, "SSS", "#8ff7ff"], [100, "SS", "#ffe14f"], [90, "S", "#ff4fd8"], [80, "A", "#ff9a1f"], [70, "B", "#ffd23f"], [60, "C", "#2fd27a"], [50, "D", "#38a8ff"], [40, "E", "#9fb2c8"], [30, "F", "#7d8799"], [0, "G", "#5b6474"]];
   return g.find(([min]) => v >= min);
 }
-// 90km〜。80を超えると一段と伸び、99で165km（日本人の最速クラス）
-export const kmh = v => Math.round(90 + v * 0.66 + Math.max(0, v - 80) * 0.5);
+// 90km〜。80を超えると一段と伸び、99で165km（日本人の最速クラス）。
+// 設定6の限界突破(100〜)では少しずつ伸び、150で175km
+export const kmh = v => v <= 99 ? Math.round(90 + v * 0.66 + Math.max(0, v - 80) * 0.5) : 165 + Math.round((v - 99) * 0.2);
 export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.length);
 
 /* ---------- 人生をつくる ---------- */
 // 設定6モード: 大きい出目が出やすく、ZONE も続きやすい
-export const BOOST = { shift: 0.4, zoneCont: 0.5, finalRank: 12, proTarget: 93 };
+// cap: 能力の上限。設定6は99で頭打ちにせず「限界突破」して cap まで伸びる
+export const BOOST = { shift: 0.4, zoneCont: 0.5, finalRank: 12, proTarget: 93, cap: 150 };
+export const capOf = L => (L.boost ? BOOST.cap : 99);
+// 限界突破(100〜)の伸びやすさ。99までの damp(0.18)よりは伸びるが、上ほど伸びにくい
+export const dampOver = v => clamp(0.42 - (v - 99) / 200, 0.2, 0.42);
 
 export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false, rival = false } = {}, rng = Math.random) {
   const talent = TALENTS.find(t => t.key === tk) || TALENTS[pickW(rng, TALENTS.map(t => t.w))];
@@ -160,6 +165,7 @@ export const teamName = L => TEAMS[L.teamKey].name;
 
 /* ---------- 1年を回す ---------- */
 export const damp = v => clamp(1.15 - v / 100, 0.18, 1);
+const dampFor = (L, v) => (v >= 99 && capOf(L) > 99 ? dampOver(v) : damp(v));
 export function weights(s) { return BASE_W.map((w, i) => w * Math.exp(s * (i - 1.5))); }
 
 export function growthShift(L) {
@@ -187,17 +193,18 @@ export function spin(L, rng = Math.random, force = null) {
   const raw = tiers.map(t => rint(rng, TIERS[t].min, TIERS[t].max));
   // 上手くなるほど伸びにくい
   // ただしヒット以上なら最低でも +1 は伸びる
-  let gains = raw.map((g, i) => (g > 0 ? Math.max(1, Math.round(g * damp(L.vals[i]))) : 0));
+  const cap = capOf(L);
+  let gains = raw.map((g, i) => (g > 0 ? Math.max(1, Math.round(g * dampFor(L, L.vals[i]))) : 0));
   // 設定6: プロ級に育つ道筋より下なら、低い出目から順に底上げする
   if (target != null) {
-    const mean = () => L.vals.reduce((a, v, i) => a + clamp(v + gains[i], 1, 99), 0) / L.vals.length;
+    const mean = () => L.vals.reduce((a, v, i) => a + clamp(v + gains[i], 1, cap), 0) / L.vals.length;
     let guard = 0;
     while (mean() < target && guard++ < 30) {
       let lo = -1;
-      tiers.forEach((t, i) => { if (t < 5 && L.vals[i] + gains[i] < 99 && (lo < 0 || t < tiers[lo])) lo = i; });
+      tiers.forEach((t, i) => { if (t < 5 && L.vals[i] + gains[i] < cap && (lo < 0 || t < tiers[lo])) lo = i; });
       if (lo < 0) break;
       tiers[lo]++;
-      gains[lo] = Math.max(gains[lo], Math.round(TIERS[tiers[lo]].max * damp(L.vals[lo])));
+      gains[lo] = Math.max(gains[lo], Math.round(TIERS[tiers[lo]].max * dampFor(L, L.vals[lo])));
     }
   }
   if (injury) gains = gains.map(g => Math.floor(g / 3));
@@ -205,7 +212,7 @@ export function spin(L, rng = Math.random, force = null) {
   // 30歳を過ぎると衰えが来る
   const decline = L.age >= 31 ? L.vals.map(() => rint(rng, 1, 2 + Math.floor((L.age - 31) / 3))) : L.vals.map(() => 0);
   const before = L.vals.slice();
-  L.vals = L.vals.map((v, i) => clamp(v + gains[i] - decline[i], 1, 99));
+  L.vals = L.vals.map((v, i) => clamp(v + gains[i] - decline[i], 1, cap));
   const wasZone = L.zone > 0;
   if (L.zone > 0) L.zone--;
   // ZONE の最終年に、まれに1年延長(継続)
@@ -406,7 +413,8 @@ function relSkill(L, keys) {
   const ab = ABIL[L.role].map(a => a[0]);
   const vs = keys.map(k => { const i = ab.indexOf(k); return i >= 0 ? L.vals[i] : total(L); });
   const v = vs.reduce((a, x) => a + x, 0) / vs.length;
-  return clamp((v - b) / sc, -1.2, 1.4);
+  // 限界突破(100〜)したぶんは、上限 1.4 を超えて成績に効く
+  return clamp((v - b) / sc, -1.2, 1.4) + Math.max(0, v - 99) / 60;
 }
 const noise = (rng, a) => (rng() * 2 - 1) * a;
 const rnd3 = x => Math.round(x * 1000) / 1000;
@@ -748,7 +756,7 @@ const MILESTONES = [
   ["w", 100, "通算100勝"], ["w", 200, "通算200勝"],
   ["k", 1000, "通算1000奪三振"], ["k", 2000, "通算2000奪三振"], ["k", 3000, "通算3000奪三振"],
 ];
-const KMH_MARKS = [150, 155, 160, 165];
+const KMH_MARKS = [150, 155, 160, 165, 170];
 // 日米通算(プロ・メジャーの一軍)
 export function proCareer(L) {
   const c = careerStats(L, x => (x.pro || x.mlb) && !x.stats.farm);
@@ -765,6 +773,10 @@ function yearNews(L) {
       if (m === KMH_MARKS.filter(x => km >= x).at(-1)) out.push({ type: "news", head: `${m}km到達`, sub: `${L.age}歳で球速${km}kmを記録`, big: m >= 160, key: "km" });
     }
   }
+  // 設定6の限界突破
+  const top = Math.max(...L.vals), ti = L.vals.indexOf(top);
+  if (top >= 100 && !M.limit) { M.limit = L.age; out.push({ type: "news", head: "限界突破", sub: `${L.age}歳で${ABIL[L.role][ti][1]}が99の壁を越えた`, big: true, key: "limit" }); }
+  if (total(L) >= 120 && !M.god) { M.god = L.age; out.push({ type: "news", head: "神の領域", sub: `${L.age}歳で総合${total(L)}に到達`, big: true, key: "limit" }); }
   if (L.pro || L.mlb) {
     const c = proCareer(L), both = L.pro && L.mlb ? "日米" : "";
     for (const [k, n, name] of MILESTONES) if (c[k] >= n && !M[name]) { M[name] = L.age; out.push({ type: "news", head: both + name, sub: `${L.age}歳で達成`, big: n >= 2000 || (k === "hr" && n >= 300) || (k === "w" && n >= 200), key: "milestone" }); }
@@ -790,7 +802,7 @@ export function convertRole(L, to) {
   const old = Object.fromEntries(ABIL[from].map(([k], i) => [k, L.vals[i]]));
   const base = Math.round(total(L) * 0.85);
   const carry = { arm: old.velo != null ? Math.round(old.velo * 0.95) : null, velo: old.arm != null ? Math.round(old.arm * 0.9) : null };
-  L.vals = ABIL[to].map(([k]) => clamp(old[k] ?? carry[k] ?? base, 1, 99));
+  L.vals = ABIL[to].map(([k]) => clamp(old[k] ?? carry[k] ?? base, 1, capOf(L)));
   L.role = to;
   L.pos = to === "pitcher" ? "投手" : to === "two" ? `投手・${L.basePos}` : L.basePos;
   L.converts++; L.lastConvert = L.year;
@@ -928,6 +940,8 @@ export const ACHIEVEMENTS = [
   { key: "meikyu",   name: "名球会",           desc: "通算2000安打か200勝",               test: L => !!L.marks.meikyu },
   { key: "km160",    name: "160kmの壁",        desc: "球速160kmに届く",                   test: L => (L.maxKmh || 0) >= 160 },
   { key: "km165",    name: "最速の男",         desc: "球速165kmに届く",                   test: L => (L.maxKmh || 0) >= 165 },
+  { key: "limit",    name: "限界突破",         desc: "設定6で能力が99を超える",           test: L => !!L.marks.limit },
+  { key: "god",      name: "神の領域",         desc: "設定6で総合120に届く",              test: L => !!L.marks.god },
   { key: "mlb",      name: "海を渡る",         desc: "メジャーに挑戦する",                test: L => !!L.mlb },
   { key: "mlbMajor", name: "メジャーリーガー", desc: "メジャーの舞台に立つ",              test: L => !!(L.mlb && L.mlb.major > 0) },
   { key: "mlbStar",  name: "世界のスター",     desc: "メジャーのスターになる",            test: L => !!(L.mlb && L.mlb.best === "star") },

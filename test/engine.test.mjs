@@ -253,3 +253,34 @@ test("シリーズ・記録ニュース・背番号・実績が起きる", () =>
   for (const t of ["series", "news", "number", "rival", "convert"]) assert.ok(seen.has(t), t);
   assert.ok(achv.size >= 20, `achievements ${achv.size}`);
 });
+
+test("設定6は99で頭打ちにならず、限界突破して伸び続ける（上限は BOOST.cap）", () => {
+  const rng = E.makeRng(99);
+  let over = 0, peakSum = 0;
+  const N = 200;
+  for (let i = 0; i < N; i++) {
+    const L = E.newLife({ boost: true, role: i % 2 ? "pitcher" : "batter" }, rng);
+    E.setBoostTargets(L, cohort);
+    let peak = 0, g = 0;
+    while (!L.done && g++ < 80) {
+      E.spin(L, rng);
+      assert.ok(L.vals.every(v => v >= 1 && v <= E.BOOST.cap));
+      peak = Math.max(peak, E.total(L));
+      E.endYear(L, cohort, rng);
+      while (L.pending && !L.done) E.choose(L, E.autoChoose(L, cohort, rng), cohort, rng);
+    }
+    if (L.marks.limit) over++;
+    peakSum += peak;
+  }
+  assert.ok(over / N > 0.9, `限界突破した割合 ${over / N}`);
+  assert.ok(peakSum / N > 100, `総合のピーク平均 ${peakSum / N}`);
+});
+
+test("通常モードは今までどおり99が上限", () => {
+  assert.equal(E.capOf({ boost: false }), 99);
+  assert.equal(E.kmh(99), 165);
+  assert.equal(E.kmh(E.BOOST.cap), 175);
+  assert.equal(E.gradeOf(100)[1], "SS");
+  assert.equal(E.gradeOf(125)[1], "SSS");
+  assert.equal(E.gradeOf(99)[1], "S");
+});
