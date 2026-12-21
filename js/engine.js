@@ -93,6 +93,8 @@ export const MLB_STATUS = [
   { key: "star",  name: "メジャーのスター", min: 99 },
 ];
 export const MLB = { postingYear: 6, faYear: 9, minorLimit: 2 };
+// 現役の最年長。42歳を過ぎても、能力が基準を保っていれば続けられる
+export const MAX_AGE = 50;
 
 export const KOSHIEN_ROUND = ["初戦敗退", "2回戦敗退", "3回戦敗退", "ベスト8", "ベスト4", "準優勝", "優勝"];
 
@@ -629,7 +631,7 @@ function endProYear(L, rng) {
   const grace = L.draft && L.draft.age <= 18 ? 6 : 4;
   if (P.farmRun >= 3 && P.years >= grace) { if (L.age >= 33) ceremony(L, rng); finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ"); }
   else if (L.age >= 30 && t < 84) { ceremony(L, rng); finish(L, "衰えを感じ、引退を決めた"); }
-  else if (L.age >= 42) { ceremony(L, rng); finish(L, "42歳まで現役を続け、引退した"); }
+  else if (L.age >= MAX_AGE) { ceremony(L, rng); finish(L, `${MAX_AGE}歳まで現役を続け、引退した`); }
   // 毎オフ、メジャー挑戦を選べる(一度戻ってきても、もう一度挑戦できる)
   else if (!P.noMlb && L.age <= 38) {
     L.pending = { kind: "mlb", options: ["mlb", "stay", "never"], via: P.years >= MLB.faYear ? "海外FA" : "ポスティング", years: P.years, status: st.key };
@@ -660,7 +662,7 @@ function endMlbYear(L, rng) {
   ev.push(...seasonAwards(L, stats, st.key, "mlb", label));
   const se = series(L, rng, "mlb", st.key);
   if (se) ev.push(se);
-  if (L.age >= 42) { ceremony(L, rng); finish(L, "メジャーで42歳まで戦い、引退した"); }
+  if (L.age >= MAX_AGE) { ceremony(L, rng); finish(L, `メジャーで${MAX_AGE}歳まで戦い、引退した`); }
   else if (L.age >= 32 && t < 90) { ceremony(L, rng); finish(L, "メジャーの舞台で、現役を退いた"); }
   else if (M.minorRun >= MLB.minorLimit) {
     // 日本のプロにいた人は古巣へ。直接渡った人は独立リーグからやり直す
@@ -952,6 +954,7 @@ export const ACHIEVEMENTS = [
   { key: "farewell", name: "花道",             desc: "引退試合をしてもらう",              test: L => !!L.farewell },
   { key: "retired",  name: "永久欠番",         desc: "背番号が永久欠番になる",            test: L => L.retiredNum != null },
   { key: "age42",    name: "鉄人",             desc: "42歳まで現役を続ける",              test: L => L.age >= 42 && (!!L.pro || !!L.mlb) },
+  { key: "age50",    name: "生涯現役",         desc: "50歳まで現役を続ける",              test: L => L.age >= MAX_AGE && (!!L.pro || !!L.mlb) },
   { key: "rival",    name: "ライバルを越えて", desc: "人生の勝負でライバルに勝つ",        test: L => L.rivalWin === true },
   { key: "zone3",    name: "ゾーンの住人",     desc: "1回の人生でZONEに3回入る",          test: L => L.zoneCount >= 3 },
   { key: "grand3",   name: "満塁男",           desc: "1回の人生で満塁弾を3本",            test: L => L.grands >= 3 },

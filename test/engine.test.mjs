@@ -20,7 +20,7 @@ test("能力は 1〜99 に収まり、人生は必ず終わる", () => {
     const L = E.autoPlay(cohort, rng);
     assert.ok(L.done, "人生が終わっていない");
     assert.ok(L.vals.every(v => v >= 1 && v <= 99));
-    assert.ok(L.age <= 43);
+    assert.ok(L.age <= E.MAX_AGE + 1);
     const S = E.summary(L, cohort);
     assert.ok(S.title && S.tier >= 0 && S.tier <= 4);
   }
