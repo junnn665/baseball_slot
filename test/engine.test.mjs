@@ -14,12 +14,12 @@ test("順位は 1〜COHORT に収まる", () => {
   assert.equal(E.rankOf(cohort, 12, -1), E.COHORT);
 });
 
-test("能力は 1〜99 に収まり、人生は必ず終わる", () => {
+test("能力は 1〜NORMAL_CAP に収まり、人生は必ず終わる", () => {
   const rng = E.makeRng(42);
   for (let i = 0; i < 2000; i++) {
     const L = E.autoPlay(cohort, rng);
     assert.ok(L.done, "人生が終わっていない");
-    assert.ok(L.vals.every(v => v >= 1 && v <= 99));
+    assert.ok(L.vals.every(v => v >= 1 && v <= E.NORMAL_CAP));
     assert.ok(L.age <= E.MAX_AGE + 1);
     const S = E.summary(L, cohort);
     assert.ok(S.title && S.tier >= 0 && S.tier <= 4);
@@ -276,8 +276,19 @@ test("設定6は99で頭打ちにならず、限界突破して伸び続ける�
   assert.ok(peakSum / N > 100, `総合のピーク平均 ${peakSum / N}`);
 });
 
-test("通常モードは今までどおり99が上限", () => {
-  assert.equal(E.capOf({ boost: false }), 99);
+test("通常モードは ZONE か覚醒の年だけ99を超えられる", () => {
+  assert.equal(E.capOf({ boost: false }), E.NORMAL_CAP);
+  const rng = E.makeRng(5);
+  const L = E.newLife({ role: "batter" }, rng);
+  L.vals = L.vals.map(() => 99); L.age = 25;
+  E.spin(L, rng, { tiers: [5, 5, 5, 5, 5], zone: false });
+  assert.ok(L.vals.every(v => v === 99), "ZONE でなければ 99 で止まる");
+  L.zone = 1;
+  E.spin(L, rng, { tiers: [5, 5, 5, 5, 5], zone: false, zoneCont: false });
+  assert.ok(L.vals.every(v => v > 99 && v <= E.NORMAL_CAP), "ZONE 中は 99 を超える");
+  const kept = L.vals.slice();
+  E.spin(L, rng, { tiers: [5, 5, 5, 5, 5], zone: false });
+  assert.deepEqual(L.vals, kept, "ZONE が終わっても下がらない(衰えるまでは)");
   assert.equal(E.kmh(99), 165);
   assert.equal(E.kmh(E.BOOST.cap), 175);
   assert.equal(E.gradeOf(100)[1], "SS");

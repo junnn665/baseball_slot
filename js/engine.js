@@ -112,7 +112,11 @@ export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.
 // 設定6モード: 大きい出目が出やすく、ZONE も続きやすい
 // cap: 能力の上限。設定6は99で頭打ちにせず「限界突破」して cap まで伸びる
 export const BOOST = { shift: 0.4, zoneCont: 0.5, finalRank: 12, proTarget: 93, cap: 150 };
-export const capOf = L => (L.boost ? BOOST.cap : 99);
+// 通常モードも99を超えられるが、伸びるのは ZONE RUSH 中か覚醒した年だけ。上限は NORMAL_CAP
+export const NORMAL_CAP = 110;
+export const capOf = L => (L.boost ? BOOST.cap : NORMAL_CAP);
+// その年に、その能力が伸びてよい上限
+const yearCap = (L, v, surge) => (L.boost || surge ? capOf(L) : Math.max(99, v));
 // 限界突破(100〜)の伸びやすさ。99までの damp(0.18)よりは伸びるが、上ほど伸びにくい
 export const dampOver = v => clamp(0.42 - (v - 99) / 200, 0.2, 0.42);
 
@@ -167,7 +171,7 @@ export const teamName = L => TEAMS[L.teamKey].name;
 
 /* ---------- 1年を回す ---------- */
 export const damp = v => clamp(1.15 - v / 100, 0.18, 1);
-const dampFor = (L, v) => (v >= 99 && capOf(L) > 99 ? dampOver(v) : damp(v));
+const dampFor = (L, v) => (v >= 99 ? dampOver(v) : damp(v));
 export function weights(s) { return BASE_W.map((w, i) => w * Math.exp(s * (i - 1.5))); }
 
 export function growthShift(L) {
@@ -195,15 +199,17 @@ export function spin(L, rng = Math.random, force = null) {
   const raw = tiers.map(t => rint(rng, TIERS[t].min, TIERS[t].max));
   // 上手くなるほど伸びにくい
   // ただしヒット以上なら最低でも +1 は伸びる
-  const cap = capOf(L);
+  // 通常モードで99を超えられるのは、ZONE RUSH 中か覚醒した年だけ
+  const surge = L.zone > 0 || awaken;
+  const caps = L.vals.map(v => yearCap(L, v, surge));
   let gains = raw.map((g, i) => (g > 0 ? Math.max(1, Math.round(g * dampFor(L, L.vals[i]))) : 0));
   // 設定6: プロ級に育つ道筋より下なら、低い出目から順に底上げする
   if (target != null) {
-    const mean = () => L.vals.reduce((a, v, i) => a + clamp(v + gains[i], 1, cap), 0) / L.vals.length;
+    const mean = () => L.vals.reduce((a, v, i) => a + clamp(v + gains[i], 1, caps[i]), 0) / L.vals.length;
     let guard = 0;
     while (mean() < target && guard++ < 30) {
       let lo = -1;
-      tiers.forEach((t, i) => { if (t < 5 && L.vals[i] + gains[i] < cap && (lo < 0 || t < tiers[lo])) lo = i; });
+      tiers.forEach((t, i) => { if (t < 5 && L.vals[i] + gains[i] < caps[i] && (lo < 0 || t < tiers[lo])) lo = i; });
       if (lo < 0) break;
       tiers[lo]++;
       gains[lo] = Math.max(gains[lo], Math.round(TIERS[tiers[lo]].max * dampFor(L, L.vals[lo])));
@@ -214,7 +220,7 @@ export function spin(L, rng = Math.random, force = null) {
   // 30歳を過ぎると衰えが来る
   const decline = L.age >= 31 ? L.vals.map(() => rint(rng, 1, 2 + Math.floor((L.age - 31) / 3))) : L.vals.map(() => 0);
   const before = L.vals.slice();
-  L.vals = L.vals.map((v, i) => clamp(v + gains[i] - decline[i], 1, cap));
+  L.vals = L.vals.map((v, i) => clamp(Math.min(v + gains[i], caps[i]) - decline[i], 1, caps[i]));
   const wasZone = L.zone > 0;
   if (L.zone > 0) L.zone--;
   // ZONE の最終年に、まれに1年延長(継続)
@@ -942,7 +948,7 @@ export const ACHIEVEMENTS = [
   { key: "meikyu",   name: "名球会",           desc: "通算2000安打か200勝",               test: L => !!L.marks.meikyu },
   { key: "km160",    name: "160kmの壁",        desc: "球速160kmに届く",                   test: L => (L.maxKmh || 0) >= 160 },
   { key: "km165",    name: "最速の男",         desc: "球速165kmに届く",                   test: L => (L.maxKmh || 0) >= 165 },
-  { key: "limit",    name: "限界突破",         desc: "設定6で能力が99を超える",           test: L => !!L.marks.limit },
+  { key: "limit",    name: "限界突破",         desc: "能力が99を超える",           test: L => !!L.marks.limit },
   { key: "god",      name: "神の領域",         desc: "設定6で総合120に届く",              test: L => !!L.marks.god },
   { key: "mlb",      name: "海を渡る",         desc: "メジャーに挑戦する",                test: L => !!L.mlb },
   { key: "mlbMajor", name: "メジャーリーガー", desc: "メジャーの舞台に立つ",              test: L => !!(L.mlb && L.mlb.major > 0) },
