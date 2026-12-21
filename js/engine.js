@@ -421,8 +421,8 @@ function relSkill(L, keys) {
   const ab = ABIL[L.role].map(a => a[0]);
   const vs = keys.map(k => { const i = ab.indexOf(k); return i >= 0 ? L.vals[i] : total(L); });
   const v = vs.reduce((a, x) => a + x, 0) / vs.length;
-  // 限界突破(100〜)したぶんは、上限 1.4 を超えて成績に効く
-  return clamp((v - b) / sc, -1.2, 1.4) + Math.max(0, v - 99) / 60;
+  // 限界突破(100〜)したぶんは、上限 1.4 を超えて成績に効く。150 なら4割打者・防御率0点台の格
+  return clamp((v - b) / sc, -1.2, 1.4) + Math.max(0, v - 99) / 40;
 }
 const noise = (rng, a) => (rng() * 2 - 1) * a;
 const rnd3 = x => Math.round(x * 1000) / 1000;
@@ -458,7 +458,9 @@ export function seasonStats(L, rng, proKey = null) {
   const starter = L.status === "star" || proKey === "main" || proKey === "star" || proKey === "reg" && L.teamKey === "mlb" || !pro;
     const pg = Math.max(1, Math.round(G * (two ? 0.13 : starter ? 0.18 : 0.35) * (0.85 + rng() * 0.3)));
     const ip = Math.max(1, Math.round(pg * (starter ? 6.3 + 0.8 * relSkill(L, ["stamina"]) : 1.1) * (0.9 + rng() * 0.2)));
-    const era = clamp(3.6 - 1.25 * x + noise(rng, 0.45), 0.5, 9.9);
+    // 限界突破のぶんは防御率には控えめに効かせる(150 でようやく0点台が半々)
+    const xe = x <= 1.4 ? x : 1.4 + (x - 1.4) * 0.55;
+    const era = clamp(3.6 - 1.25 * xe + noise(rng, 0.45), 0.5, 9.9);
     const er = Math.round(ip * era / 9);
     const k = Math.max(0, Math.round(ip * clamp(7.2 + 2.2 * xk + noise(rng, 0.8), 3, 14) / 9));
     const dec = starter ? Math.round(pg * 0.7) : Math.round(pg * 0.15);
@@ -713,6 +715,10 @@ function seasonAwards(L, st, key, league, label) {
   const b = st.bat, p = st.pit;
   if (b && b.avg >= 0.330 && b.hr >= 36 && b.rbi >= 105) give(league === "mlb" ? "MLB三冠王" : "三冠王", `打率${fmtAvg(b.avg)} ${b.hr}本 ${b.rbi}打点`);
   if (league === "pro" && p && p.w >= 15 && p.era <= 2.0 && p.k >= 150) give("沢村賞", `${p.w}勝 防御率${p.era.toFixed(2)} ${p.k}奪三振`);
+  // 伝説級のシーズン(タイトルとは別の記録ニュース)
+  const lg = league === "mlb" ? "メジャーで" : "";
+  if (b && b.ab >= 300 && b.avg >= 0.4) { L.marks.avg400 = L.marks.avg400 || L.age; out.push({ type: "news", head: "4割打者", sub: `${lg}打率${fmtAvg(b.avg)}（${b.ab}打数${b.h}安打）`, big: true, key: "avg400" }); }
+  if (p && p.ip >= 100 && p.era < 1) { L.marks.era0 = L.marks.era0 || L.age; out.push({ type: "news", head: "防御率0点台", sub: `${lg}${p.ip}回で防御率${p.era.toFixed(2)}`, big: true, key: "era0" }); }
   return out;
 }
 
@@ -949,6 +955,8 @@ export const ACHIEVEMENTS = [
   { key: "km160",    name: "160kmの壁",        desc: "球速160kmに届く",                   test: L => (L.maxKmh || 0) >= 160 },
   { key: "km165",    name: "最速の男",         desc: "球速165kmに届く",                   test: L => (L.maxKmh || 0) >= 165 },
   { key: "limit",    name: "限界突破",         desc: "能力が99を超える",           test: L => !!L.marks.limit },
+  { key: "avg400",   name: "4割打者",          desc: "プロ・メジャーで打率4割",           test: L => !!L.marks.avg400 },
+  { key: "era0",     name: "防御率0点台",      desc: "プロ・メジャーで防御率1点未満",     test: L => !!L.marks.era0 },
   { key: "god",      name: "神の領域",         desc: "設定6で総合120に届く",              test: L => !!L.marks.god },
   { key: "mlb",      name: "海を渡る",         desc: "メジャーに挑戦する",                test: L => !!L.mlb },
   { key: "mlbMajor", name: "メジャーリーガー", desc: "メジャーの舞台に立つ",              test: L => !!(L.mlb && L.mlb.major > 0) },
