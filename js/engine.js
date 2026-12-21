@@ -119,6 +119,8 @@ export const capOf = L => (L.boost ? BOOST.cap : NORMAL_CAP);
 const yearCap = (L, v, surge) => (L.boost || surge ? capOf(L) : Math.max(99, v));
 // 限界突破(100〜)の伸びやすさ。99までの damp(0.18)よりは伸びるが、上ほど伸びにくい
 export const dampOver = v => clamp(0.42 - (v - 99) / 200, 0.2, 0.42);
+// 設定6はもっと伸びやすい(SSS に半分以上、150 に1割弱が届く)
+export const dampOverBoost = v => clamp(0.9 - (v - 99) / 150, 0.55, 0.9);
 
 export function newLife({ name = "", role = "batter", pos = "遊撃手", talent: tk = null, boost = false, rival = false } = {}, rng = Math.random) {
   const talent = TALENTS.find(t => t.key === tk) || TALENTS[pickW(rng, TALENTS.map(t => t.w))];
@@ -171,7 +173,7 @@ export const teamName = L => TEAMS[L.teamKey].name;
 
 /* ---------- 1年を回す ---------- */
 export const damp = v => clamp(1.15 - v / 100, 0.18, 1);
-const dampFor = (L, v) => (v >= 99 ? dampOver(v) : damp(v));
+const dampFor = (L, v) => (v >= 99 ? (L.boost ? dampOverBoost(v) : dampOver(v)) : damp(v));
 export function weights(s) { return BASE_W.map((w, i) => w * Math.exp(s * (i - 1.5))); }
 
 export function growthShift(L) {
@@ -790,6 +792,8 @@ function yearNews(L) {
   // 設定6の限界突破
   const top = Math.max(...L.vals), ti = L.vals.indexOf(top);
   if (top >= 100 && !M.limit) { M.limit = L.age; out.push({ type: "news", head: "限界突破", sub: `${L.age}歳で${ABIL[L.role][ti][1]}が99の壁を越えた`, big: true, key: "limit" }); }
+  if (top >= 125 && !M.sss) { M.sss = L.age; out.push({ type: "news", head: "SSS到達", sub: `${L.age}歳で${ABIL[L.role][ti][1]}が${top}に`, big: true, key: "limit" }); }
+  if (top >= BOOST.cap && !M.max) { M.max = L.age; out.push({ type: "news", head: `能力MAX ${BOOST.cap}`, sub: `${L.age}歳で${ABIL[L.role][ti][1]}が頂点に届いた`, big: true, key: "limit" }); }
   if (total(L) >= 120 && !M.god) { M.god = L.age; out.push({ type: "news", head: "神の領域", sub: `${L.age}歳で総合${total(L)}に到達`, big: true, key: "limit" }); }
   if (L.pro || L.mlb) {
     const c = proCareer(L), both = L.pro && L.mlb ? "日米" : "";
@@ -957,6 +961,8 @@ export const ACHIEVEMENTS = [
   { key: "limit",    name: "限界突破",         desc: "能力が99を超える",           test: L => !!L.marks.limit },
   { key: "avg400",   name: "4割打者",          desc: "プロ・メジャーで打率4割",           test: L => !!L.marks.avg400 },
   { key: "era0",     name: "防御率0点台",      desc: "プロ・メジャーで防御率1点未満",     test: L => !!L.marks.era0 },
+  { key: "sss",      name: "SSS",              desc: "能力が125に届く（SSS）",            test: L => !!L.marks.sss },
+  { key: "max150",   name: "頂点",             desc: "能力が150（MAX）に届く",            test: L => !!L.marks.max },
   { key: "god",      name: "神の領域",         desc: "設定6で総合120に届く",              test: L => !!L.marks.god },
   { key: "mlb",      name: "海を渡る",         desc: "メジャーに挑戦する",                test: L => !!L.mlb },
   { key: "mlbMajor", name: "メジャーリーガー", desc: "メジャーの舞台に立つ",              test: L => !!(L.mlb && L.mlb.major > 0) },
