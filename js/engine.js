@@ -93,8 +93,7 @@ export const MLB_STATUS = [
   { key: "star",  name: "メジャーのスター", min: 99 },
 ];
 export const MLB = { postingYear: 6, faYear: 9, minorLimit: 2 };
-// 現役の最年長。42歳を過ぎても、能力が基準を保っていれば続けられる
-export const MAX_AGE = 50;
+// 年齢での一律引退はない。衰えで総合が基準を割るまで、何歳でも現役を続けられる
 
 export const KOSHIEN_ROUND = ["初戦敗退", "2回戦敗退", "3回戦敗退", "ベスト8", "ベスト4", "準優勝", "優勝"];
 
@@ -104,8 +103,8 @@ export function gradeOf(v) {
   return g.find(([min]) => v >= min);
 }
 // 90km〜。80を超えると一段と伸び、99で165km（日本人の最速クラス）。
-// 設定6の限界突破(100〜)では少しずつ伸び、150で175km
-export const kmh = v => v <= 99 ? Math.round(90 + v * 0.66 + Math.max(0, v - 80) * 0.5) : 165 + Math.round((v - 99) * 0.2);
+// 限界突破(100〜)でも目に見えて伸び、110で170km、150で185km
+export const kmh = v => v <= 99 ? Math.round(90 + v * 0.66 + Math.max(0, v - 80) * 0.5) : 165 + Math.round((v - 99) * 0.4);
 export const total = L => Math.round(L.vals.reduce((a, b) => a + b, 0) / L.vals.length);
 
 /* ---------- 人生をつくる ---------- */
@@ -220,7 +219,8 @@ export function spin(L, rng = Math.random, force = null) {
   if (injury) gains = gains.map(g => Math.floor(g / 3));
   if (awaken) gains = gains.map(g => g + 10);
   // 30歳を過ぎると衰えが来る
-  const decline = L.age >= 31 ? L.vals.map(() => rint(rng, 1, 2 + Math.floor((L.age - 31) / 3))) : L.vals.map(() => 0);
+  // 42歳を過ぎると衰えが一段と速くなる(年齢の上限はないが、ふつうは40代で力尽きる)
+  const decline = L.age >= 31 ? L.vals.map(() => rint(rng, 1, 2 + Math.floor((L.age - 31) / 3) + Math.max(0, L.age - 42))) : L.vals.map(() => 0);
   const before = L.vals.slice();
   L.vals = L.vals.map((v, i) => clamp(Math.min(v + gains[i], caps[i]) - decline[i], 1, caps[i]));
   const wasZone = L.zone > 0;
@@ -458,15 +458,17 @@ export function seasonStats(L, rng, proKey = null) {
     const x = relSkill(L, ["velo", "control", "breaking"]), xk = relSkill(L, ["velo", "kire", "breaking"]);
     const pro = L.teamKey === "pro" || L.teamKey === "mlb";
   const starter = L.status === "star" || proKey === "main" || proKey === "star" || proKey === "reg" && L.teamKey === "mlb" || !pro;
-    const pg = Math.max(1, Math.round(G * (two ? 0.13 : starter ? 0.18 : 0.35) * (0.85 + rng() * 0.3)));
-    const ip = Math.max(1, Math.round(pg * (starter ? 6.3 + 0.8 * relSkill(L, ["stamina"]) : 1.1) * (0.9 + rng() * 0.2)));
-    // 限界突破のぶんは防御率には控えめに効かせる(150 でようやく0点台が半々)
-    const xe = x <= 1.4 ? x : 1.4 + (x - 1.4) * 0.55;
+    // 限界突破(x>1.4)した先発は、登板も勝ちも増える(150 なら20勝超え)
+    const xs = relSkill(L, ["stamina"]), over = Math.max(0, x - 1.4), overS = Math.max(0, xs - 1.4);
+    const pg = Math.max(1, Math.round(G * (two ? 0.13 : starter ? 0.18 : 0.35) * (1 + (starter ? 0.15 * overS : 0)) * (0.85 + rng() * 0.3)));
+    const ip = Math.max(1, Math.round(pg * (starter ? 6.3 + 0.8 * xs : 1.1) * (0.9 + rng() * 0.2)));
+    // 限界突破のぶんは防御率にはやや控えめに効かせる(150 なら0点台が当たり前)
+    const xe = x <= 1.4 ? x : 1.4 + over * 0.75;
     const era = clamp(3.6 - 1.25 * xe + noise(rng, 0.45), 0.5, 9.9);
     const er = Math.round(ip * era / 9);
     const k = Math.max(0, Math.round(ip * clamp(7.2 + 2.2 * xk + noise(rng, 0.8), 3, 14) / 9));
-    const dec = starter ? Math.round(pg * 0.7) : Math.round(pg * 0.15);
-    const wp = clamp(0.5 + 0.18 * x + noise(rng, 0.08), 0.1, 0.9);
+    const dec = starter ? Math.round(pg * (0.7 + 0.05 * over)) : Math.round(pg * 0.15);
+    const wp = clamp(0.5 + 0.18 * x + noise(rng, 0.08), 0.1, over > 0 ? 0.95 : 0.9);
     const w = Math.round(dec * wp);
     s.pit = { g: pg, ip, er, era: Math.round(er / ip * 9 * 100) / 100, k, w, l: dec - w };
   }
@@ -641,7 +643,6 @@ function endProYear(L, rng) {
   const grace = L.draft && L.draft.age <= 18 ? 6 : 4;
   if (P.farmRun >= 3 && P.years >= grace) { if (L.age >= 33) ceremony(L, rng); finish(L, L.age >= 33 ? "衰えを感じ、引退を決めた" : "戦力外通告を受け、ユニフォームを脱いだ"); }
   else if (L.age >= 30 && t < 84) { ceremony(L, rng); finish(L, "衰えを感じ、引退を決めた"); }
-  else if (L.age >= MAX_AGE) { ceremony(L, rng); finish(L, `${MAX_AGE}歳まで現役を続け、引退した`); }
   // 毎オフ、メジャー挑戦を選べる(一度戻ってきても、もう一度挑戦できる)
   else if (!P.noMlb && L.age <= 38) {
     L.pending = { kind: "mlb", options: ["mlb", "stay", "never"], via: P.years >= MLB.faYear ? "海外FA" : "ポスティング", years: P.years, status: st.key };
@@ -672,8 +673,7 @@ function endMlbYear(L, rng) {
   ev.push(...seasonAwards(L, stats, st.key, "mlb", label));
   const se = series(L, rng, "mlb", st.key);
   if (se) ev.push(se);
-  if (L.age >= MAX_AGE) { ceremony(L, rng); finish(L, `メジャーで${MAX_AGE}歳まで戦い、引退した`); }
-  else if (L.age >= 32 && t < 90) { ceremony(L, rng); finish(L, "メジャーの舞台で、現役を退いた"); }
+  if (L.age >= 32 && t < 90) { ceremony(L, rng); finish(L, "メジャーの舞台で、現役を退いた"); }
   else if (M.minorRun >= MLB.minorLimit) {
     // 日本のプロにいた人は古巣へ。直接渡った人は独立リーグからやり直す
     const to = L.pro ? "pro" : "indep";
@@ -772,7 +772,7 @@ const MILESTONES = [
   ["w", 100, "通算100勝"], ["w", 200, "通算200勝"],
   ["k", 1000, "通算1000奪三振"], ["k", 2000, "通算2000奪三振"], ["k", 3000, "通算3000奪三振"],
 ];
-const KMH_MARKS = [150, 155, 160, 165, 170];
+const KMH_MARKS = [150, 155, 160, 165, 170, 180];
 // 日米通算(プロ・メジャーの一軍)
 export function proCareer(L) {
   const c = careerStats(L, x => (x.pro || x.mlb) && !x.stats.farm);
@@ -974,7 +974,7 @@ export const ACHIEVEMENTS = [
   { key: "farewell", name: "花道",             desc: "引退試合をしてもらう",              test: L => !!L.farewell },
   { key: "retired",  name: "永久欠番",         desc: "背番号が永久欠番になる",            test: L => L.retiredNum != null },
   { key: "age42",    name: "鉄人",             desc: "42歳まで現役を続ける",              test: L => L.age >= 42 && (!!L.pro || !!L.mlb) },
-  { key: "age50",    name: "生涯現役",         desc: "50歳まで現役を続ける",              test: L => L.age >= MAX_AGE && (!!L.pro || !!L.mlb) },
+  { key: "age50",    name: "生涯現役",         desc: "50歳まで現役を続ける",              test: L => L.age >= 50 && (!!L.pro || !!L.mlb) },
   { key: "rival",    name: "ライバルを越えて", desc: "人生の勝負でライバルに勝つ",        test: L => L.rivalWin === true },
   { key: "zone3",    name: "ゾーンの住人",     desc: "1回の人生でZONEに3回入る",          test: L => L.zoneCount >= 3 },
   { key: "grand3",   name: "満塁男",           desc: "1回の人生で満塁弾を3本",            test: L => L.grands >= 3 },

@@ -20,7 +20,7 @@ test("能力は 1〜NORMAL_CAP に収まり、人生は必ず終わる", () => {
     const L = E.autoPlay(cohort, rng);
     assert.ok(L.done, "人生が終わっていない");
     assert.ok(L.vals.every(v => v >= 1 && v <= E.NORMAL_CAP));
-    assert.ok(L.age <= E.MAX_AGE + 1);
+    assert.ok(L.age <= 60);
     const S = E.summary(L, cohort);
     assert.ok(S.title && S.tier >= 0 && S.tier <= 4);
   }
@@ -290,7 +290,7 @@ test("通常モードは ZONE か覚醒の年だけ99を超えられる", () => 
   E.spin(L, rng, { tiers: [5, 5, 5, 5, 5], zone: false });
   assert.deepEqual(L.vals, kept, "ZONE が終わっても下がらない(衰えるまでは)");
   assert.equal(E.kmh(99), 165);
-  assert.equal(E.kmh(E.BOOST.cap), 175);
+  assert.equal(E.kmh(E.BOOST.cap), 185);
   assert.equal(E.gradeOf(100)[1], "SS");
   assert.equal(E.gradeOf(125)[1], "SSS");
   assert.equal(E.gradeOf(99)[1], "S");
