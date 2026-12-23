@@ -295,3 +295,19 @@ test("通常モードは ZONE か覚醒の年だけ99を超えられる", () => 
   assert.equal(E.gradeOf(125)[1], "SSS");
   assert.equal(E.gradeOf(99)[1], "S");
 });
+
+test("ログインボーナスは7日周期で、次の人生に効く", () => {
+  assert.equal(E.loginBonusFor(1).day, 1);
+  assert.equal(E.loginBonusFor(7).day, 7);
+  assert.equal(E.loginBonusFor(8).day, 1);
+  const rng = E.makeRng(8);
+  const L = E.newLife({ role: "batter", talent: "D" }, rng);
+  const before = L.vals.slice();
+  E.applyLoginBonus(L, 7);
+  assert.equal(L.talent, "S");
+  assert.ok(L.zone > 0);
+  assert.ok(L.vals.every((v, i) => v > before[i]));
+  const M = E.newLife({ role: "pitcher", talent: "C" }, rng);
+  E.applyLoginBonus(M, 3);
+  assert.equal(M.talent, "B");
+});

@@ -93,7 +93,36 @@ function paintRole() {
   $("posField").hidden = role === "pitcher";
   $("posField").querySelector("span").textContent = role === "two" ? "投げないときの守備位置" : "守備位置";
 }
+/* ---------- ログインボーナス ---------- */
+// 日が変わって最初にタイトルを開いたら、その日の特典をもらう(通算日数で7日周期)
+function checkLogin() {
+  const today = todayStr(), lg = store.get("login", { date: "", days: 0 });
+  if (lg.date === today) return;
+  lg.date = today; lg.days++;
+  store.set("login", lg);
+  const b = E.loginBonusFor(lg.days);
+  store.set("bonus", b.day); // 使わずに残っていた特典は、今日のものに入れかわる
+  openLoginBonus(lg.days, b);
+}
+function openLoginBonus(days, b) {
+  const cur = (days - 1) % E.LOGIN_BONUS.length;
+  $("panelTitle").textContent = "ログインボーナス";
+  $("panelBody").innerHTML = `
+    <p>${days}日目のログインです。特典は次の「いつもの」人生の最初に使われます（今日の運命では使いません）。</p>
+    <div class="stamps">${E.LOGIN_BONUS.map((x, i) => `<div class="stamp${i < cur ? " got" : ""}${i === cur ? " now" : ""}${x.day === 7 ? " last" : ""}"><small>${x.day}日目</small><b>${esc(x.name)}</b></div>`).join("")}</div>
+    <div class="stamp-today"><small>今日の特典</small><b>${esc(b.name)}</b><span>${esc(b.sub)}</span></div>`;
+  $("panel").hidden = false;
+  Sound.unlock(); Sound.kyuin(b.day === 7 ? 2 : 1);
+}
+function paintBonusNote() {
+  const day = store.get("bonus", null), b = day && E.LOGIN_BONUS.find(x => x.day === day);
+  $("bonusNote").hidden = !b;
+  if (b) $("bonusNote").innerHTML = `ログインボーナス <b>${esc(b.name)}</b>${U.daily ? "<small>（今日の運命では使わずにとっておく）</small>" : "<small>（次の人生で使う）</small>"}`;
+}
+
 function paintTitleFoot() {
+  checkLogin();
+  paintBonusNote();
   U.lifeNo = store.get("lives", 0) + 1;
   $("lifeNo").textContent = `${U.lifeNo}回目の人生`;
   const best = store.get("best", null);
@@ -111,6 +140,10 @@ async function start() {
   U.date = todayStr();
   U.rng = U.daily ? E.makeRng(hashStr(`${U.date}:${role}`)) : Math.random;
   L = E.newLife({ name, role, pos, talent, boost: U.boost, rival: true }, U.rng);
+  // ログインボーナス(今日の運命はみんな同じ条件にするので使わない)
+  const bonusDay = !U.daily && store.get("bonus", null);
+  const bonus = bonusDay ? E.applyLoginBonus(L, bonusDay) : null;
+  if (bonus) store.set("bonus", null);
   E.setBoostTargets(L, cohort);
   $("scrSlot").classList.toggle("boost", U.boost);
   U.blob = null;
@@ -121,6 +154,12 @@ async function start() {
   Sound.bgmStop();
   ticker("タップして、1年目の打席へ");
   show("scrSlot");
+  if (bonus) {
+    Sound.grand(); fx.burst(RAINBOW, 120); flash("rainbow");
+    await cutin(`ログインボーナス`, bonus.name, "#ffd36b", bonus.day === 7, 1800);
+    if (L.zone > 0) { $("scrSlot").classList.add("zone"); paintZone(); Sound.bgmStart(); }
+    ticker("タップして、1年目の打席へ");
+  }
   if (DEV.get("fx") === "cup") { // 確認用: 甲子園まで勝ち進む大会を見る
     Object.assign(L, { teamKey: "hsElite", teamYear: 2, status: "star", school: E.schoolName(Math.random, true) });
     L.vals = L.vals.map(() => 80);
@@ -976,7 +1015,7 @@ function bind() {
   U.daily = store.get("dailyMode", false); paintBoost();
   $("segDaily").addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
-    U.daily = b.dataset.daily === "1"; store.set("dailyMode", U.daily); paintBoost();
+    U.daily = b.dataset.daily === "1"; store.set("dailyMode", U.daily); paintBoost(); paintBonusNote();
   });
   $("btnStyle").addEventListener("click", () => {
     const i = SOUND_STYLES.findIndex(x => x.key === Sound.style);

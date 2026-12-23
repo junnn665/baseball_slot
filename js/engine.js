@@ -144,6 +144,31 @@ export function newLife({ name = "", role = "batter", pos = "遊撃手", talent:
   };
 }
 
+/* ---------- ログインボーナス ---------- */
+// 遊んだ日数(通算)で7日周期。もらった特典は、次の「いつもの」人生の最初に使う
+export const LOGIN_BONUS = [
+  { day: 1, name: "全能力 +3",       sub: "少しだけ先にスタート",       plus: 3 },
+  { day: 2, name: "全能力 +5",       sub: "いいスタートが切れる",       plus: 5 },
+  { day: 3, name: "素質アップ",      sub: "素質がひとつ上がる",         talentUp: 1 },
+  { day: 4, name: "全能力 +8",       sub: "同級生より頭ひとつ上",       plus: 8 },
+  { day: 5, name: "ZONE スタート",   sub: "小1から ZONE RUSH に入る",   zone: 2 },
+  { day: 6, name: "素質 S 確定",     sub: "最高の素質で生まれる",       talentS: true },
+  { day: 7, name: "覚醒スタート",    sub: "全能力 +10・素質S・ZONE",    plus: 10, talentS: true, zone: 2 },
+];
+export const loginBonusFor = days => LOGIN_BONUS[(Math.max(1, days) - 1) % LOGIN_BONUS.length];
+export function applyLoginBonus(L, day) {
+  const b = LOGIN_BONUS.find(x => x.day === day);
+  if (!b) return null;
+  const idx = TALENTS.findIndex(t => t.key === L.talent);
+  const to = b.talentS ? TALENTS.length - 1 : b.talentUp ? Math.min(TALENTS.length - 1, idx + b.talentUp) : idx;
+  const startUp = TALENTS[to].start - TALENTS[idx].start; // 素質が上がったぶん、最初の能力も少し上がる
+  L.talent = TALENTS[to].key;
+  L.vals = L.vals.map(v => clamp(v + startUp + (b.plus || 0), 1, 99));
+  if (b.zone) L.zone = Math.max(L.zone, b.zone);
+  L.loginBonus = day;
+  return b;
+}
+
 /* ---------- ライバル ---------- */
 const RIVAL_SEI = ["鷹野", "剣持", "氷室", "獅堂", "黒瀬", "真壁", "鬼塚", "不破", "神崎", "龍崎", "久遠", "雷堂"];
 const RIVAL_MEI = ["翔", "迅", "豪", "嵐", "剛", "隼人", "煌", "烈", "響", "仁"];
